@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { rupiah } from "@/lib/format";
+import VehicleBookingForm from "@/components/VehicleBookingForm";
 import Navbar from "@/components/Navbar";
 import CatalogRetry from "@/components/CatalogRetry";
 import VehiclePhoto from "@/components/VehiclePhoto";
-import { getVehicle, photoUrl, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
+import { getVehicle, photoUrl, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
 
 const panel = "rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6";
 const date = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
@@ -54,6 +56,13 @@ export default async function VehiclePage({ params, searchParams }: {
                       ))}
                     </ul>
                   </div>
+                )}
+                {vehicle.status_ketersediaan === "AVAILABLE" && (
+                  <VehicleBookingForm vehicleId={vehicle.id} hostId={vehicle.host_id}
+                    dailyPrice={vehicle.harga_per_hari} occupied={vehicle.bookedDates} catalogQuery={query}
+                    initialStart={typeof filters.mulai === "string" ? filters.mulai : ""}
+                    initialEnd={typeof filters.selesai === "string" ? filters.selesai : ""}
+                    today={new Date().toISOString().slice(0, 10)} />
                 )}
               </aside>
               <section className={panel}>

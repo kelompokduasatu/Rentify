@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
+import { rupiah } from "@/lib/format";
 import Navbar from "@/components/Navbar";
 import CatalogRetry from "@/components/CatalogRetry";
 import VehiclePhoto from "@/components/VehiclePhoto";
-import { listVehicles, photoUrl, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
+import { listVehicles, photoUrl, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
 
 export const metadata: Metadata = { title: "Jelajahi kendaraan | Rentify" };
 

@@ -1,0 +1,94 @@
+import { BACKEND_URL } from "./session";
+
+export type BookingStatus = "PENDING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
+export type PaymentMethod = "VIRTUAL_ACCOUNT" | "E_WALLET" | "BANK_TRANSFER";
+
+export interface Booking {
+  id: number;
+  guest_id: string;
+  vehicle_id: number;
+  tanggal_mulai: string;
+  tanggal_selesai: string;
+  status_booking: BookingStatus;
+  durationDays: number;
+  totalHarga: number;
+  vehicle: { id: number; merk_model: string; lokasi: string };
+  payment: { status_pembayaran: "PAID" | "FAILED" } | null;
+}
+
+export const bookingLabels: Record<BookingStatus, string> = {
+  PENDING: "Menunggu pembayaran",
+  CONFIRMED: "Terkonfirmasi",
+  ONGOING: "Sedang berlangsung",
+  COMPLETED: "Selesai",
+  CANCELLED: "Dibatalkan",
+};
+
+export class BookingError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function bookingRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BACKEND_URL}${path}`, {
+    credentials: "include",
+    cache: "no-store",
+    ...init,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.success) {
+    throw new BookingError(response.status, data?.message || "Permintaan belum berhasil. Coba lagi.");
+  }
+  return data;
+}
+
+function json(method: "POST" | "PATCH", body: object): RequestInit {
+  return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+}
+
+export async function listBookings(signal?: AbortSignal) {
+  const data = await bookingRequest<{ bookings: Booking[] }>("/api/bookings?role=guest", { signal });
+  return data.bookings;
+}
+
+export async function getBooking(id: number, signal?: AbortSignal) {
+  const data = await bookingRequest<{ booking: Booking }>(`/api/bookings/${id}`, { signal });
+  return data.booking;
+}
+
+export async function createBooking(vehicleId: number, start: string, end: string) {
+  const data = await bookingRequest<{ booking: Booking }>("/api/bookings", json("POST", {
+    vehicle_id: vehicleId,
+    tanggal_mulai: start,
+    tanggal_selesai: end,
+  }));
+  return data.booking;
+}
+
+export async function simulatePayment(id: number, method: PaymentMethod, outcome: "PAID" | "FAILED") {
+  const data = await bookingRequest<{ booking: Pick<Booking, "status_booking" | "totalHarga" | "durationDays">; payment: Booking["payment"] }>("/api/payments/simulate", json("POST", {
+    booking_id: id,
+    metode_pembayaran: method,
+    outcome,
+  }));
+  return data;
+}
+
+export async function cancelBooking(id: number) {
+  await bookingRequest(`/api/bookings/${id}/status`, json("PATCH", { status_booking: "CANCELLED" }));
+}
+
+export function bookingErrorMessage(error: unknown, fallback: string) {
+  return error instanceof BookingError ? error.message : fallback;
+}
+
+export function loginHref(next: string) {
+  return `/?${new URLSearchParams({ next })}`;
+}
+
+export function bookingReturnPath(value: string | null) {
+  if (!value || !/^\/(?:vehicles\/[1-9]\d*|bookings(?:\/[1-9]\d*)?)(?:\?|$)/.test(value)) return "/profile";
+  const url = new URL(value, "https://rentify.invalid");
+  return url.origin === "https://rentify.invalid" ? url.pathname + url.search : "/profile";
+}

@@ -45,9 +45,10 @@ export default function Navbar() {
   }
 
   const links = [
+    { label: "Katalog", href: "/vehicles" },
     { label: "Tentang", href: "/about" },
     ...(canManageFleet(session ?? null) ? [{ label: "Armada", href: "/host/vehicles" }] : []),
-    ...(session ? [{ label: "Profil", href: "/profile" }] : []),
+    ...(session ? [{ label: "Pesanan", href: "/bookings" }, { label: "Profil", href: "/profile" }] : []),
   ];
   const navLink = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-[#0F5B5B] hover:bg-[#E8F2EF] focus-visible:outline-2 focus-visible:outline-offset-2";
 

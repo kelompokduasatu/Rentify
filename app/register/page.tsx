@@ -1,263 +1,128 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import Image from "next/image";
+import Link from "next/link";
 import Navbar from "@/components/Navbar";
-import RegisterHeroSection from "@/components/RegisterHeroSection";
-import RegisterCard, { RegisterFieldErrors } from "@/components/RegisterCard";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { BACKEND_URL } from "@/lib/session";
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
+interface RegisterResponse {
+  success?: boolean;
+  message?: string;
+  errors?: Record<string, string[]>;
+  livenessToken?: string;
+}
+
+async function postRegistrationStep(path: string, payload: object): Promise<RegisterResponse> {
+  const response = await fetch(`${BACKEND_URL}/api/auth/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+  const data: RegisterResponse = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    const fieldMessage = Object.values(data.errors ?? {}).flat()[0];
+    throw new Error(fieldMessage ?? data.message ?? "Pendaftaran belum berhasil. Coba lagi.");
+  }
+  return data;
+}
 
 export default function RegisterPage() {
-  const router = useRouter();
-
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [agreeTerms, setAgreeTerms] = useState(false);
-
   const [loading, setLoading] = useState(false);
-  const [backendStatus, setBackendStatus] = useState<
-    "checking" | "online" | "offline"
-  >("checking");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [registered, setRegistered] = useState(false);
 
-  // Periksa koneksi ke Backend Express saat komponen dimuat
-  useEffect(() => {
-    let ignore = false;
-
-    async function checkBackend() {
-      try {
-        const res = await fetch(`${BACKEND_URL}/health`, {
-          credentials: "include",
-        });
-
-        if (ignore) return;
-        setBackendStatus(res.ok ? "online" : "offline");
-      } catch {
-        if (!ignore) {
-          setBackendStatus("offline");
-        }
-      }
-    }
-
-    checkBackend();
-
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
-  const validateSingleField = (
-    field: keyof RegisterFieldErrors
-  ): string[] | undefined => {
-    switch (field) {
-      case "name": {
-        const trimmed = name.trim();
-        if (!trimmed) return ["Nama wajib diisi."];
-        if (trimmed.length < 2) return ["Nama minimal 2 karakter."];
-        if (trimmed.length > 100) return ["Nama maksimal 100 karakter."];
-        return undefined;
-      }
-      case "email": {
-        const trimmed = email.trim();
-        if (!trimmed) return ["Email wajib diisi."];
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-          return ["Format email tidak valid."];
-        }
-        return undefined;
-      }
-      case "phone": {
-        const trimmed = phone.trim();
-        if (!trimmed) return ["Nomor telepon wajib diisi."];
-        if (trimmed.length < 8) return ["Nomor telepon minimal 8 karakter."];
-        if (trimmed.length > 20) return ["Nomor telepon maksimal 20 karakter."];
-        return undefined;
-      }
-      case "password": {
-        if (!password) return ["Password wajib diisi."];
-        if (password.length < 8) return ["Password minimal 8 karakter."];
-        if (password.length > 72) return ["Password maksimal 72 karakter."];
-        if (!/\d/.test(password)) {
-          return ["Password harus mengandung minimal 1 angka."];
-        }
-        return undefined;
-      }
-      case "confirmPassword": {
-        if (!confirmPassword) return ["Konfirmasi password wajib diisi."];
-        if (confirmPassword !== password) {
-          return ["Konfirmasi password tidak cocok."];
-        }
-        return undefined;
-      }
-      case "agreeTerms": {
-        if (!agreeTerms) {
-          return ["Anda harus menyetujui Terms of Service dan Privacy Policy."];
-        }
-        return undefined;
-      }
-      default:
-        return undefined;
-    }
-  };
-
-  const handleFieldBlur = (field: keyof RegisterFieldErrors) => {
-    const err = validateSingleField(field);
-    setFieldErrors((prev) => ({ ...prev, [field]: err }));
-  };
-
-  const clearFieldError = (field: keyof RegisterFieldErrors) => {
-    if (fieldErrors[field]) {
-      setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
-    }
-    if (errorMessage) {
-      setErrorMessage(null);
-    }
-  };
-
-  const validateAll = (): boolean => {
-    const fields: (keyof RegisterFieldErrors)[] = [
-      "name",
-      "email",
-      "phone",
-      "password",
-      "confirmPassword",
-      "agreeTerms",
-    ];
-    const nextErrors: RegisterFieldErrors = {};
-    let isValid = true;
-
-    for (const field of fields) {
-      const err = validateSingleField(field);
-      if (err && err.length > 0) {
-        nextErrors[field] = err;
-        isValid = false;
-      }
-    }
-
-    setFieldErrors(nextErrors);
-    return isValid;
-  };
-
-  const handleRegister = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setSuccessMessage(null);
-
-    if (!validateAll()) {
+  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get("password"));
+    setError("");
+    if (password !== form.get("confirmPassword")) {
+      setError("Konfirmasi kata sandi tidak cocok.");
       return;
     }
+    const payload = {
+      name: String(form.get("name")).trim(),
+      email: String(form.get("email")).trim().toLowerCase(),
+      phone: String(form.get("phone")).trim() || undefined,
+      role: form.get("role") === "HOST" ? "HOST" : "GUEST",
+      password,
+    };
 
     setLoading(true);
-
     try {
-      const res = await fetch(`${BACKEND_URL}/api/auth/register`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          password,
-          phone: phone.trim(),
-          role: "GUEST",
-        }),
-      });
-
-      const data = (await res.json()) as {
-        success?: boolean;
-        message?: string;
-        errors?: Partial<Record<keyof RegisterFieldErrors, string[]>>;
-      };
-
-      if (!res.ok || !data.success) {
-        if (data.errors) {
-          setFieldErrors((prev) => ({ ...prev, ...data.errors }));
-        }
-        setErrorMessage(
-          data.message ?? "Registrasi gagal. Silakan periksa kembali data Anda."
-        );
-        return;
-      }
-
-      setSuccessMessage(
-        data.message ?? "Registrasi berhasil! Mengarahkan ke halaman Login..."
-      );
-
-      setTimeout(() => {
-        router.push("/");
-      }, 1800);
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : `Gagal terhubung ke backend Express di ${BACKEND_URL}`;
-      setErrorMessage(message);
+      await postRegistrationStep("validate-register", payload);
+      const { livenessToken } = await postRegistrationStep("verify-liveness-dummy", {});
+      if (!livenessToken) throw new Error("Simulasi verifikasi gagal. Coba lagi.");
+      await postRegistrationStep("register", { ...payload, livenessToken });
+      setRegistered(true);
+    } catch (error) {
+      setError(error instanceof TypeError
+        ? "Layanan pendaftaran tidak dapat dihubungi. Coba lagi sebentar."
+        : error instanceof Error ? error.message : "Pendaftaran gagal. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   return (
-    <div
-      className="min-h-screen bg-[#f7f6f2] text-stone-900 flex flex-col"
-      data-backend-status={backendStatus}
-    >
-      {/* Top Navigation Bar */}
+    <div className="min-h-dvh bg-[#F7F6F2] text-[#172525]">
       <Navbar />
-
-      {/* Main Content Area */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-10 sm:py-14 flex items-center">
-        <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-12 items-start">
-          {/* Left Promotional Card */}
-          <RegisterHeroSection />
-
-          {/* Right Registration Card */}
-          <RegisterCard
-            name={name}
-            email={email}
-            phone={phone}
-            password={password}
-            confirmPassword={confirmPassword}
-            agreeTerms={agreeTerms}
-            loading={loading}
-            errorMessage={errorMessage}
-            fieldErrors={fieldErrors}
-            successMessage={successMessage}
-            onNameChange={(val) => {
-              setName(val);
-              clearFieldError("name");
-            }}
-            onEmailChange={(val) => {
-              setEmail(val);
-              clearFieldError("email");
-            }}
-            onPhoneChange={(val) => {
-              setPhone(val);
-              clearFieldError("phone");
-            }}
-            onPasswordChange={(val) => {
-              setPassword(val);
-              clearFieldError("password");
-            }}
-            onConfirmPasswordChange={(val) => {
-              setConfirmPassword(val);
-              clearFieldError("confirmPassword");
-            }}
-            onAgreeTermsChange={(checked) => {
-              setAgreeTerms(checked);
-              clearFieldError("agreeTerms");
-            }}
-            onFieldBlur={handleFieldBlur}
-            onSubmit={handleRegister}
-          />
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-16">
+        <div className="grid overflow-hidden rounded-2xl border border-[#EBEEEA] bg-white shadow-sm lg:grid-cols-[5fr_7fr]">
+          <aside className="hidden flex-col justify-center gap-5 bg-[#E8F2EF] p-10 text-[#0F5B5B] lg:flex">
+            <p className="text-3xl font-bold leading-tight">Sewa kendaraan atau daftarkan kendaraanmu.</p>
+            <Image src="/hrv.webp" alt="" unoptimized width={420} height={235} className="h-auto w-full object-contain" />
+          </aside>
+          <div className="mx-auto w-full max-w-lg p-6 sm:p-12">
+            <h1 className="text-3xl font-bold tracking-tight">Daftar di Rentify</h1>
+            {registered ? (
+              <div className="mt-6 space-y-4">
+                <p role="status" className="rounded-lg bg-[#EBF4EE] p-3 text-sm text-[#2D624C]">
+                  Akun berhasil dibuat. Masuk dengan email dan kata sandi yang baru kamu daftarkan.
+                </p>
+                <Link href="/" className="inline-flex min-h-12 w-full items-center justify-center rounded-lg bg-[#0F5B5B] px-4 font-semibold text-white hover:bg-[#094444]">
+                  Masuk ke Rentify
+                </Link>
+              </div>
+            ) : (
+              <>
+                <form onSubmit={handleRegister} className="mt-6 space-y-4" aria-busy={loading}>
+                  {error && <p role="alert" className="rounded-lg bg-[#FBEDEA] p-3 text-sm text-[#A33D36]">{error}</p>}
+                  <fieldset disabled={loading} className="space-y-4">
+                    <label className="flex flex-col gap-1.5 text-sm font-medium">
+                      Tipe akun
+                      <select name="role" className="h-12 rounded-lg border border-[#84928D] bg-white px-4 text-base focus-visible:outline-[#0F5B5B]">
+                        <option value="GUEST">Penyewa</option>
+                        <option value="HOST">Pemilik kendaraan</option>
+                      </select>
+                    </label>
+                    <Input label="Nama lengkap" name="name" autoComplete="name" minLength={2} maxLength={100} required />
+                    <Input label="Email" name="email" type="email" autoComplete="email" required />
+                    <Input label="Nomor telepon (opsional)" name="phone" type="tel" autoComplete="tel" minLength={8} maxLength={20} />
+                    <Input label="Kata sandi" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} helperText="Gunakan 8–72 karakter." required />
+                    <Input label="Konfirmasi kata sandi" name="confirmPassword" type="password" autoComplete="new-password" required />
+                    <label className="flex items-start gap-3 text-sm text-[#465454]">
+                      <input type="checkbox" name="agreeTerms" className="mt-0.5 size-5 shrink-0 accent-[#0F5B5B]" required />
+                      <span>Saya menyetujui Syarat dan Ketentuan serta Kebijakan Privasi.</span>
+                    </label>
+                  </fieldset>
+                  <p id="registration-verification" className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">
+                    Verifikasi akun pada versi ini masih simulasi. Kamera dan dokumen identitas tidak digunakan.
+                  </p>
+                  <Button type="submit" className="w-full" isLoading={loading} aria-describedby="registration-verification">
+                    Daftar
+                  </Button>
+                </form>
+                <p className="mt-5 text-center text-sm text-[#465454]">
+                  Sudah punya akun? <Link href="/" className="font-semibold text-[#0F5B5B] hover:underline">Masuk</Link>
+                </p>
+              </>
+            )}
+          </div>
         </div>
       </main>
     </div>

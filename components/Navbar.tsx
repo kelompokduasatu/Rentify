@@ -1,67 +1,90 @@
-import React from "react";
+"use client";
+
 import Link from "next/link";
-
-interface NavItem {
-  label: string;
-  href: string;
-  isActive?: boolean;
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { label: "Explore", href: "/home" },
-  { label: "Host Fleet", href: "/host/vehicles" },
-  { label: "Upload Vehicle", href: "/host/vehicles/new" },
-  { label: "Profile", href: "/profile" },
-];
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { canManageFleet, readSession, signOut, type SessionUser } from "@/lib/session";
 
 export default function Navbar() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [session, setSession] = useState<SessionUser | null>();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    function refreshSession() {
+      readSession(controller.signal)
+        .then((user) => { if (!controller.signal.aborted) setSession(user); })
+        .catch(() => { if (!controller.signal.aborted) setSession(null); });
+    }
+    refreshSession();
+    window.addEventListener("focus", refreshSession);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refreshSession);
+    };
+  }, [pathname]);
+
+  async function handleLogout() {
+    setSigningOut(true);
+    setError("");
+    try {
+      await signOut();
+      setSession(null);
+      setMenuOpen(false);
+      router.replace("/");
+      router.refresh();
+    } catch {
+      setError("Gagal keluar. Silakan coba lagi.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  const links = [
+    { label: "Tentang", href: "/about" },
+    ...(canManageFleet(session ?? null) ? [{ label: "Armada", href: "/host/vehicles" }] : []),
+    ...(session ? [{ label: "Profil", href: "/profile" }] : []),
+  ];
+  const navLink = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-[#0F5B5B] hover:bg-[#E8F2EF] focus-visible:outline-2 focus-visible:outline-offset-2";
+
   return (
-    <header className="w-full bg-white border-b border-stone-200/80">
-      <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
-        {/* Brand Logo */}
-        <Link
-          href="/"
-          className="text-xl font-bold tracking-tight text-[#135d54]"
-        >
-          rentify
+    <header className="sticky top-0 z-40 w-full border-b border-[#EBEEEA] bg-white text-[#172525]">
+      <div className="mx-auto flex min-h-[72px] max-w-7xl flex-wrap items-center justify-between gap-x-4 px-4 sm:px-6">
+        <Link href="/" aria-label="Rentify" className="text-2xl font-bold tracking-tight text-[#0F5B5B]">
+          rentify<span aria-hidden="true" className="text-[#D99A3D]">.</span>
         </Link>
-
-        {/* Navigation Links & Action Buttons */}
-        <nav className="flex items-center gap-2 sm:gap-5">
-          <div className="hidden sm:flex items-center gap-2">
-            {NAV_ITEMS.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className={
-                  item.isActive
-                    ? "px-3.5 py-1.5 rounded-lg bg-[#e6f0ee] text-[#135d54] text-xs sm:text-sm font-medium transition-colors"
-                    : "px-3 py-1.5 rounded-lg text-stone-700 hover:text-[#135d54] hover:bg-[#e6f0ee]/40 text-xs sm:text-sm font-medium transition-colors"
-                }
-              >
-                {item.label}
+        <button type="button" aria-expanded={menuOpen} aria-controls="rentify-navigation"
+          onClick={() => setMenuOpen(!menuOpen)} className={`${navLink} md:hidden`}>
+          {menuOpen ? "Tutup menu" : "Menu"}
+        </button>
+        <nav id="rentify-navigation" aria-label="Navigasi utama"
+          className={`${menuOpen ? "flex" : "hidden"} w-full flex-col items-stretch gap-1 pb-3 md:flex md:w-auto md:flex-row md:items-center md:pb-0`}>
+          {links.map(({ href, label }) => (
+            <Link key={href} href={href} onClick={() => setMenuOpen(false)}
+              aria-current={pathname === href ? "page" : undefined}
+              className={`${navLink} ${pathname === href ? "bg-[#E8F2EF]" : ""}`}>
+              {label}
+            </Link>
+          ))}
+          {session ? (
+            <button type="button" className={navLink} onClick={handleLogout} disabled={signingOut}>
+              {signingOut ? "Keluar…" : "Keluar"}
+            </button>
+          ) : session === null ? (
+            <>
+              <Link href="/" onClick={() => setMenuOpen(false)} className={navLink}>Masuk</Link>
+              <Link href="/register" onClick={() => setMenuOpen(false)}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#0F5B5B] px-4 text-sm font-semibold text-white hover:bg-[#094444] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F5B5B]">
+                Daftar
               </Link>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2.5 sm:gap-3">
-            <Link href="/about" className="text-xs font-medium text-teal-800 hover:underline sm:text-sm">
-              Tentang
-            </Link>
-            <Link
-              href="/register"
-              className="px-4 sm:px-6 py-2 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-xs sm:text-sm font-medium transition-colors"
-            >
-              Sign Up
-            </Link>
-            <Link
-              href="/"
-              className="px-4 sm:px-5 py-2 rounded-lg border border-[#135d54] text-[#135d54] hover:bg-[#e6f0ee]/50 text-xs sm:text-sm font-medium transition-colors"
-            >
-              Login
-            </Link>
-          </div>
+            </>
+          ) : null}
         </nav>
+        {error && <p role="alert" className="w-full pb-3 text-sm text-[#A33D36]">{error}</p>}
       </div>
     </header>
   );

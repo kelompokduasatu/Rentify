@@ -11,6 +11,30 @@ import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 type VehicleCategory = "MOBIL" | "MOTOR";
 type TransmissionType = "AUTOMATIC" | "MANUAL";
 
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
+async function uploadVehiclePhoto(file: File): Promise<string> {
+  const imageBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("File foto tidak bisa dibaca. Pilih ulang foto Anda."));
+    reader.readAsDataURL(file);
+  });
+  const response = await fetch(`${BACKEND_URL}/api/vehicles/upload-photo`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageBase64 }),
+  });
+  const result: { success?: boolean; foto_url?: string; message?: string } =
+    await response.json();
+  if (!response.ok || !result.success || !result.foto_url) {
+    throw new Error(result.message ?? "Foto tidak berhasil diunggah. Silakan coba lagi.");
+  }
+  return result.foto_url;
+}
+
 export interface VehicleFieldErrors {
   merk_model?: string[];
   kategori?: string[];
@@ -48,7 +72,8 @@ export default function NewVehiclePage() {
   const [hargaPerHari, setHargaPerHari] = useState("");
   const [kapasitas, setKapasitas] = useState("5");
   const [lokasi, setLokasi] = useState("");
-  const [fotoUrl, setFotoUrl] = useState("/hrv.webp");
+  const [fotoUrl, setFotoUrl] = useState("");
+  const [selectedPhoto, setSelectedPhoto] = useState<{ file: File; previewUrl: string } | null>(null);
   const [deskripsi, setDeskripsi] = useState("");
 
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -60,6 +85,13 @@ export default function NewVehiclePage() {
 
   const formRef = useRef<HTMLFormElement>(null);
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uploadedPhotoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedPhoto) return;
+    return () => URL.revokeObjectURL(selectedPhoto.previewUrl);
+  }, [selectedPhoto]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,6 +116,9 @@ export default function NewVehiclePage() {
       if (announceTimerRef.current) {
         clearTimeout(announceTimerRef.current);
       }
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
     };
   }, []);
 
@@ -95,6 +130,34 @@ export default function NewVehiclePage() {
     announceTimerRef.current = setTimeout(() => {
       setLiveAnnouncement(text);
     }, 350);
+  };
+
+  const handlePhotoSelection = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const error = !PHOTO_TYPES.includes(file.type)
+      ? "Pilih foto berformat JPG, PNG, atau WebP."
+      : file.size === 0 || file.size > PHOTO_MAX_BYTES
+        ? "Pilih file foto yang berisi gambar dan berukuran maksimal 5 MB."
+        : undefined;
+    if (error) {
+      setFieldErrors((previous) => ({ ...previous, foto_url: [error] }));
+      announcePolite(error);
+      return;
+    }
+    uploadedPhotoRef.current = null;
+    setSelectedPhoto({ file, previewUrl: URL.createObjectURL(file) });
+    setFieldErrors((previous) => ({ ...previous, foto_url: undefined }));
+    setErrorMessage(null);
+  };
+
+  const removePhoto = () => {
+    uploadedPhotoRef.current = null;
+    setSelectedPhoto(null);
+    setFieldErrors((previous) => ({ ...previous, foto_url: undefined }));
+    setErrorMessage(null);
+    formRef.current?.querySelector<HTMLElement>("#foto_file")?.focus();
   };
 
   const validateSingleField = (
@@ -154,11 +217,12 @@ export default function NewVehiclePage() {
         return undefined;
       }
       case "foto_url": {
+        if (selectedPhoto) return undefined;
         const val = (overrideValue ?? fotoUrl).trim();
         if (!val) {
-          return ["Masukkan URL gambar (https://...) atau path publik lokal (contoh: /hrv.webp)."];
+          return ["Pilih file foto atau masukkan tautan foto kendaraan."];
         }
-        if (!val.startsWith("/") && !/^https?:\/\/.+/i.test(val)) {
+        if (!vehiclePhotoUrl(val)) {
           return ["Gunakan URL lengkap yang diawali http:// atau https://, atau path lokal yang diawali / (contoh: /hrv.webp)."];
         }
         return undefined;
@@ -254,7 +318,7 @@ export default function NewVehiclePage() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!canManageFleet(currentUser) || submitting) return;
+    if (!canManageFleet(currentUser) || submitting || successMessage) return;
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -265,6 +329,9 @@ export default function NewVehiclePage() {
     setSubmitting(true);
 
     try {
+      const photoPath = selectedPhoto
+        ? (uploadedPhotoRef.current ??= await uploadVehiclePhoto(selectedPhoto.file))
+        : fotoUrl.trim();
       const res = await fetch(`${BACKEND_URL}/api/vehicles`, {
         method: "POST",
         headers: {
@@ -278,7 +345,7 @@ export default function NewVehiclePage() {
           harga_per_hari: Number(hargaPerHari.trim()),
           kapasitas: Number(kapasitas.trim()),
           lokasi: lokasi.trim(),
-          foto_url: fotoUrl.trim(),
+          foto_url: photoPath,
           deskripsi: deskripsi.trim() || null,
         }),
       });
@@ -306,7 +373,7 @@ export default function NewVehiclePage() {
       setSuccessMessage(msg);
       announcePolite(msg);
 
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         router.push("/host/vehicles");
       }, 1200);
     } catch (err: unknown) {
@@ -327,7 +394,7 @@ export default function NewVehiclePage() {
       : null;
 
   const isAuthorizedHost = canManageFleet(currentUser);
-  const photoPreviewUrl = vehiclePhotoUrl(fotoUrl);
+  const photoPreviewUrl = selectedPhoto?.previewUrl ?? vehiclePhotoUrl(fotoUrl);
 
   const baseInputClass =
     "w-full min-h-12 px-3.5 py-3 bg-white border border-stone-400 rounded-lg text-base text-stone-900 placeholder:text-stone-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#135d54] focus:border-[#135d54] user-invalid:border-red-600 user-invalid:bg-red-50/30 transition-colors";
@@ -759,73 +826,83 @@ export default function NewVehiclePage() {
               )}
             </div>
 
-            {/* 5. Foto Kendaraan (Direct URL / Public Asset Path) */}
+            {/* 5. Foto Kendaraan */}
             <div>
-              <label
-                htmlFor="foto_url"
-                className="block text-sm font-semibold text-stone-800 mb-1"
-              >
-                URL atau Path Foto Kendaraan <span aria-hidden="true" className="text-red-600">*</span>
-              </label>
-              <span
-                id="foto_url-hint"
-                className="block text-xs text-stone-500 mb-1.5"
-              >
-                Masukkan URL gambar (https://...) atau pilih contoh aset lokal publik di bawah.
-              </span>
-              <input
-                id="foto_url"
-                name="foto_url"
-                type="text"
-                required
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                enterKeyHint="next"
-                value={fotoUrl}
-                onChange={(e) => {
-                  setFotoUrl(e.target.value);
-                  handleFieldInput("foto_url", e.target.value);
-                }}
-                onBlur={() => handleFieldBlur("foto_url")}
-                placeholder="/hrv.webp atau https://..."
-                aria-invalid={fieldErrors.foto_url?.length ? "true" : "false"}
-                aria-describedby={buildDescribedBy(
-                  "foto_url-hint",
-                  "foto_url-error",
-                  Boolean(fieldErrors.foto_url?.length)
+              <p className="mb-1 text-sm font-semibold text-stone-800">Foto kendaraan</p>
+              <p id="foto_file_hint" className="mb-2 text-xs text-stone-600">
+                Pilih foto JPG, PNG, atau WebP dengan ukuran maksimal 5 MB.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  id="foto_file"
+                  type="file"
+                  accept={PHOTO_TYPES.join(",")}
+                  disabled={submitting || Boolean(successMessage)}
+                  aria-describedby={buildDescribedBy("foto_file_hint", "foto_url-error", Boolean(fieldErrors.foto_url?.length))}
+                  onChange={handlePhotoSelection}
+                  className="peer sr-only"
+                />
+                <label
+                  htmlFor="foto_file"
+                  className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[#135d54] px-4 text-sm font-semibold text-[#135d54] hover:bg-[#e6f0ee] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
+                >
+                  {selectedPhoto ? "Ganti foto" : "Pilih foto"}
+                </label>
+                {selectedPhoto && (
+                  <button
+                    type="button"
+                    onClick={removePhoto}
+                    disabled={submitting || Boolean(successMessage)}
+                    className="min-h-11 rounded-lg px-3 text-sm font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50"
+                  >
+                    Hapus pilihan
+                  </button>
                 )}
-                className={`${baseInputClass} ${
-                  fieldErrors.foto_url?.length
-                    ? "border-red-600 bg-red-50/30"
-                    : ""
-                }`}
-              />
-
-              {/* Quick Preset Buttons */}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="text-xs text-stone-500">Pilihan cepat:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFotoUrl("/hrv.webp");
-                    handleFieldInput("foto_url", "/hrv.webp");
-                  }}
-                  className="min-h-9 px-3 py-1 rounded-md border border-stone-300 bg-stone-50 hover:bg-[#e6f0ee] hover:border-[#135d54] text-xs font-medium text-stone-700 cursor-pointer transition-colors"
-                >
-                  Gunakan /hrv.webp
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFotoUrl("/yaris.webp");
-                    handleFieldInput("foto_url", "/yaris.webp");
-                  }}
-                  className="min-h-9 px-3 py-1 rounded-md border border-stone-300 bg-stone-50 hover:bg-[#e6f0ee] hover:border-[#135d54] text-xs font-medium text-stone-700 cursor-pointer transition-colors"
-                >
-                  Gunakan /yaris.webp
-                </button>
               </div>
+              {!selectedPhoto && (
+                <div className="mt-4">
+                  <label
+                    htmlFor="foto_url"
+                    className="block text-sm font-semibold text-stone-800 mb-1"
+                  >
+                    Atau gunakan tautan foto
+                  </label>
+                  <span
+                    id="foto_url-hint"
+                    className="block text-xs text-stone-500 mb-1.5"
+                  >
+                    Tempel tautan gambar yang bisa dibuka publik.
+                  </span>
+                  <input
+                    id="foto_url"
+                    name="foto_url"
+                    type="text"
+                    disabled={submitting || Boolean(successMessage)}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    enterKeyHint="next"
+                    value={fotoUrl}
+                    onChange={(e) => {
+                      setFotoUrl(e.target.value);
+                      handleFieldInput("foto_url", e.target.value);
+                    }}
+                    onBlur={() => handleFieldBlur("foto_url")}
+                    placeholder="https://..."
+                    aria-invalid={fieldErrors.foto_url?.length ? "true" : "false"}
+                    aria-describedby={buildDescribedBy(
+                      "foto_url-hint",
+                      "foto_url-error",
+                      Boolean(fieldErrors.foto_url?.length)
+                    )}
+                    className={`${baseInputClass} ${
+                      fieldErrors.foto_url?.length
+                        ? "border-red-600 bg-red-50/30"
+                        : ""
+                    }`}
+                  />
+                </div>
+              )}
 
               {fieldErrors.foto_url?.[0] && (
                 <p
@@ -840,7 +917,7 @@ export default function NewVehiclePage() {
               )}
 
               {/* Live Preview */}
-              {photoPreviewUrl && !fieldErrors.foto_url?.length && (
+              {photoPreviewUrl && (selectedPhoto || !fieldErrors.foto_url?.length) && (
                 <div className="mt-3 p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-4">
                   <div className="w-28 h-20 rounded-lg overflow-hidden bg-stone-200 flex-shrink-0 border border-stone-300">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -852,10 +929,10 @@ export default function NewVehiclePage() {
                   </div>
                   <div className="text-xs text-stone-600">
                     <p className="font-semibold text-stone-800">
-                      Pratinjau Foto Unit
+                      Pratinjau foto
                     </p>
                     <p className="mt-0.5 break-all text-stone-500">
-                      {fotoUrl.trim()}
+                      {selectedPhoto?.file.name ?? fotoUrl.trim()}
                     </p>
                   </div>
                 </div>
@@ -919,7 +996,7 @@ export default function NewVehiclePage() {
               </Link>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || Boolean(successMessage)}
                 className="inline-flex items-center justify-center min-h-12 px-6 py-3 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-sm sm:text-base font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {submitting

@@ -1,4 +1,5 @@
 import "server-only";
+import { vehiclePhotoUrl } from "./vehicle-photo-url";
 
 const publicBackend = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
 const backend = process.env.RENTIFY_BACKEND_URL ?? publicBackend;
@@ -71,13 +72,7 @@ export async function getVehicle(id: string): Promise<VehicleDetails | null> {
 }
 
 export function photoUrl(value: string) {
-  if (!value?.trim()) return "";
-  try {
-    const url = new URL(value, publicBackend);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
-  } catch {
-    return "";
-  }
+  return vehiclePhotoUrl(value);
 }
 
 export const rupiah = new Intl.NumberFormat("id-ID", {

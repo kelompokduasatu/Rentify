@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import { availabilityLabels, isAvailability } from "@/lib/fleet-vehicles";
 
 const BACKEND_URL =
   process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
@@ -223,7 +224,7 @@ export default function HostFleetPage() {
         )}
 
         {/* Fleet Grid */}
-        {!loading && vehicles.length > 0 && (
+        {!loading && isAuthorizedHost && vehicles.length > 0 && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {vehicles.map((v) => (
               <article
@@ -254,7 +255,7 @@ export default function HostFleetPage() {
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
-                      {v.status_ketersediaan}
+                      {isAvailability(v.status_ketersediaan) ? availabilityLabels[v.status_ketersediaan] : "Status belum dikenal"}
                     </span>
                   </div>
                 </div>
@@ -292,9 +293,13 @@ export default function HostFleetPage() {
                         </span>
                       </span>
                     </div>
-                    <span className="text-xs text-stone-400">
-                      ID #{v.id}
-                    </span>
+                    <Link
+                      href={`/host/vehicles/${v.id}/edit`}
+                      aria-label={`Edit ${v.merk_model} #${v.id}`}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-[#0F5B5B] px-3 text-sm font-semibold text-[#0F5B5B] hover:bg-[#E8F2EF] focus-visible:outline-2 focus-visible:outline-[#0F5B5B]"
+                    >
+                      Edit
+                    </Link>
                   </div>
                 </div>
               </article>

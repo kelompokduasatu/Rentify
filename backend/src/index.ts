@@ -9,6 +9,8 @@ import { requireRole } from "./middleware/requireRole";
 import { authRoutes } from "./routes/authRoutes";
 import { bookingRoutes } from "./routes/bookingRoutes";
 import { paymentRoutes } from "./routes/paymentRoutes";
+import { reviewRoutes } from "./routes/reviewRoutes";
+import { userRoutes } from "./routes/userRoutes";
 import { vehicleRoutes } from "./routes/vehicleRoutes";
 
 const app = express();
@@ -54,6 +56,11 @@ app.get("/", (_req, res) => {
       bookingDetail: "GET /api/bookings/:id",
       updateBookingStatus: "PATCH /api/bookings/:id/status",
       simulatePayment: "POST /api/payments/simulate",
+      myProfile: "GET /api/users/profile",
+      updateProfile: "PATCH /api/users/profile",
+      publicProfile: "GET /api/users/:id/public",
+      createReview: "POST /api/reviews",
+      listReviews: "GET /api/reviews",
       hostPing: "GET /api/host/ping",
       guestPing: "GET /api/guest/ping",
     },
@@ -69,6 +76,8 @@ app.use("/api/auth/*", ExpressAuth(authConfig));
 app.use("/api/vehicles", vehicleRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/reviews", reviewRoutes);
 
 app.get("/api/host/ping", requireRole("HOST", "ADMIN"), (_req, res) => {
   const session = res.locals.session;

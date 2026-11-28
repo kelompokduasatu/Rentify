@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Rentify - Auth Testing",
-  description: "Pengujian Autentikasi Rentify Express & Auth.js",
+  title: "Rentify",
+  description: "Platform sewa kendaraan antar pengguna.",
 };
 
 export default function RootLayout({
@@ -27,7 +27,7 @@ export default function RootLayout({
       lang="id"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-slate-950 text-slate-100 font-sans">
+      <body className="min-h-full flex flex-col bg-[#F7F6F2] text-[#172525] font-sans">
         {children}
       </body>
     </html>

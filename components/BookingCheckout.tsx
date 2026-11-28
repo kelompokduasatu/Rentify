@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import BookingReview from "@/components/BookingReview";
 import { Button } from "@/components/ui/Button";
 import { readSession } from "@/lib/session";
 import { BookingError, bookingErrorMessage, bookingLabels, cancelBooking, getBooking, loginHref, simulatePayment, type Booking, type PaymentMethod } from "@/lib/bookings";
@@ -11,7 +12,7 @@ type LoadState =
   | { kind: "loading" }
   | { kind: "login" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; booking: Booking; owner: boolean };
+  | { kind: "ready"; booking: Booking; userId: string };
 
 const panel = "rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6";
 
@@ -35,7 +36,7 @@ export default function BookingCheckout({ id }: { id: number }) {
           return;
         }
         const booking = await getBooking(id, controller.signal);
-        if (!controller.signal.aborted) setState({ kind: "ready", booking, owner: user.id === booking.guest_id });
+        if (!controller.signal.aborted) setState({ kind: "ready", booking, userId: user.id });
       } catch (error) {
         if (controller.signal.aborted) return;
         setState(error instanceof BookingError && error.status === 401
@@ -111,7 +112,8 @@ export default function BookingCheckout({ id }: { id: number }) {
       <Button type="button" size="small" onClick={retry}>Coba lagi</Button>
     </div>
   );
-  const { booking, owner } = state;
+  const { booking, userId } = state;
+  const owner = booking.guest_id === userId;
   const payable = owner && booking.status_booking === "PENDING";
   return (
     <>
@@ -136,6 +138,9 @@ export default function BookingCheckout({ id }: { id: number }) {
             <p className="mt-4 rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">Percobaan pembayaran sebelumnya gagal. Pemesanan masih menunggu pembayaran.</p>
           )}
         </section>
+        {owner && booking.status_booking === "COMPLETED" && (
+          <BookingReview booking={booking} userId={userId} perspective="guest" returnPath={`/bookings/${id}`} />
+        )}
         {payable && (
           <section className={panel}>
             <h2 className="text-xl font-bold">Simulasi pembayaran</h2>

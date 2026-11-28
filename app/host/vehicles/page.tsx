@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import VehiclePhoto from "@/components/VehiclePhoto";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 import Navbar from "@/components/Navbar";
 
 const BACKEND_URL =
@@ -231,13 +233,8 @@ export default function HostFleetPage() {
                 className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200/90 flex flex-col"
               >
                 {/* Vehicle Photo */}
-                <div className="relative h-48 bg-stone-100 border-b border-stone-200">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={v.foto_url}
-                    alt={v.merk_model}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative border-b border-stone-200">
+                  <VehiclePhoto src={vehiclePhotoUrl(v.foto_url)} name={v.merk_model} />
                   <div className="absolute top-3 left-3 flex items-center gap-2">
                     <span className="px-2.5 py-1 rounded-md bg-stone-900/80 text-white text-xs font-semibold">
                       {v.kategori}

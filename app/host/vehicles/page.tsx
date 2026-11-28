@@ -2,11 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import FleetAccessMessage from "@/components/FleetAccessMessage";
+import VehiclePhoto from "@/components/VehiclePhoto";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 import Navbar from "@/components/Navbar";
 import { availabilityLabels, isAvailability } from "@/lib/fleet-vehicles";
 
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
+import { BACKEND_URL, canManageFleet, readSession, type SessionUser } from "@/lib/session";
 
 export interface VehicleItem {
   id: number;
@@ -23,60 +25,40 @@ export interface VehicleItem {
   createdAt: string;
 }
 
-interface UserSession {
-  id: string;
-  name: string | null;
-  email: string | null;
-  role: "HOST" | "GUEST" | "ADMIN";
-  verificationStatus: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
-}
-
 export default function HostFleetPage() {
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [vehicles, setVehicles] = useState<VehicleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function loadSessionAndFleet() {
-      setLoading(true);
-      setErrorMessage(null);
-
       try {
-        const meRes = await fetch(`${BACKEND_URL}/api/auth/me`, {
-          credentials: "include",
-        });
-
-        if (ignore) return;
-
-        if (!meRes.ok) {
-          setCurrentUser(null);
-          setLoading(false);
-          return;
-        }
-
-        const meData = await meRes.json();
-        if (!meData.success || !meData.user) {
-          setCurrentUser(null);
-          setLoading(false);
-          return;
-        }
-
-        setCurrentUser(meData.user);
+        const user = await readSession(signal);
+        if (signal.aborted) return;
+        setCurrentUser(user);
+        if (!canManageFleet(user)) return;
 
         const fleetRes = await fetch(`${BACKEND_URL}/api/vehicles/my-fleet`, {
           credentials: "include",
+          cache: "no-store",
+          signal,
         });
-
-        if (ignore) return;
+        if (signal.aborted) return;
+        if (fleetRes.status === 401) {
+          setCurrentUser(null);
+          return;
+        }
 
         const fleetData = (await fleetRes.json()) as {
           success?: boolean;
           message?: string;
           vehicles?: VehicleItem[];
         };
+        if (signal.aborted) return;
 
         if (!fleetRes.ok || !fleetData.success) {
           setErrorMessage(
@@ -86,16 +68,12 @@ export default function HostFleetPage() {
         }
 
         setVehicles(fleetData.vehicles ?? []);
-      } catch (err: unknown) {
-        if (!ignore) {
-          setErrorMessage(
-            err instanceof Error
-              ? err.message
-              : `Gagal terhubung ke server backend di ${BACKEND_URL}`
-          );
+      } catch {
+        if (!signal.aborted) {
+          setErrorMessage("Armada belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.");
         }
       } finally {
-        if (!ignore) {
+        if (!signal.aborted) {
           setLoading(false);
         }
       }
@@ -103,15 +81,10 @@ export default function HostFleetPage() {
 
     loadSessionAndFleet();
 
-    return () => {
-      ignore = true;
-    };
+    return () => controller.abort();
   }, []);
 
-  const isAuthorizedHost =
-    currentUser &&
-    (currentUser.role === "HOST" || currentUser.role === "ADMIN") &&
-    currentUser.verificationStatus === "VERIFIED";
+  const isAuthorizedHost = canManageFleet(currentUser);
 
   return (
     <div className="min-h-screen bg-[#f7f6f2] text-stone-900 flex flex-col">
@@ -132,12 +105,14 @@ export default function HostFleetPage() {
             </p>
           </div>
 
-          <Link
-            href="/host/vehicles/new"
-            className="inline-flex items-center justify-center min-h-12 px-5 py-3 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-sm font-semibold transition-colors self-start"
-          >
-            + Unggah Kendaraan Baru
-          </Link>
+          {!loading && isAuthorizedHost && (
+            <Link
+              href="/host/vehicles/new"
+              className="inline-flex items-center justify-center min-h-12 px-5 py-3 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-sm font-semibold transition-colors self-start"
+            >
+              + Unggah Kendaraan Baru
+            </Link>
+          )}
         </div>
 
         {/* Loading State */}
@@ -151,56 +126,17 @@ export default function HostFleetPage() {
           </div>
         )}
 
-        {/* Unauthenticated State */}
-        {!loading && !currentUser && (
-          <div
-            role="alert"
-            className="bg-white rounded-2xl p-8 border border-stone-200 text-center max-w-xl mx-auto"
-          >
-            <h2 className="text-lg font-bold text-stone-900">
-              Silakan Login sebagai Host
-            </h2>
-            <p className="mt-2 text-sm text-stone-600">
-              Untuk melihat dan mengelola armada yang Anda sewakan, silakan login
-              menggunakan akun Host yang telah terverifikasi (contoh:{" "}
-              <code>host@rentify.test</code>).
-            </p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href="/"
-                className="inline-flex items-center justify-center min-h-11 px-5 py-2.5 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-sm font-semibold transition-colors"
-              >
-                Ke Halaman Login
-              </Link>
-              <Link
-                href="/register"
-                className="inline-flex items-center justify-center min-h-11 px-5 py-2.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-sm font-semibold text-stone-700 transition-colors"
-              >
-                Daftar Akun Baru
-              </Link>
-            </div>
-          </div>
+        {!loading && !errorMessage && !isAuthorizedHost && (
+          <FleetAccessMessage user={currentUser} />
         )}
 
         {/* Error / Unauthorized Role State */}
-        {!loading && currentUser && errorMessage && (
+        {!loading && errorMessage && (
           <div
             role="alert"
             className="mb-6 p-5 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800"
           >
-            <p className="font-semibold">
-              <span role="img" aria-label="Error">
-                ❌
-              </span>{" "}
-              {errorMessage}
-            </p>
-            {!isAuthorizedHost && (
-              <p className="mt-1 text-xs sm:text-sm">
-                Akun aktif saat ini: <strong>{currentUser.email}</strong> (Peran:{" "}
-                <code>{currentUser.role}</code>, Status:{" "}
-                <code>{currentUser.verificationStatus}</code>).
-              </p>
-            )}
+            <p>{errorMessage}</p>
           </div>
         )}
 
@@ -232,13 +168,8 @@ export default function HostFleetPage() {
                 className="bg-white rounded-2xl overflow-hidden shadow-sm border border-stone-200/90 flex flex-col"
               >
                 {/* Vehicle Photo */}
-                <div className="relative h-48 bg-stone-100 border-b border-stone-200">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={v.foto_url}
-                    alt={v.merk_model}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative border-b border-stone-200">
+                  <VehiclePhoto src={vehiclePhotoUrl(v.foto_url)} name={v.merk_model} />
                   <div className="absolute top-3 left-3 flex items-center gap-2">
                     <span className="px-2.5 py-1 rounded-md bg-stone-900/80 text-white text-xs font-semibold">
                       {v.kategori}

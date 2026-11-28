@@ -37,8 +37,14 @@ export default function AboutPage() {
             </section>
           </div>
           <Link
+            href="/vehicles"
+            className="mr-3 mt-8 inline-block rounded-lg bg-[#0F5B5B] px-5 py-3 font-semibold text-white hover:bg-[#094444]"
+          >
+            Jelajahi kendaraan
+          </Link>
+          <Link
             href="/register"
-            className="mt-8 inline-block rounded-lg bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+            className="mt-3 inline-block rounded-lg border border-[#0F5B5B] px-5 py-3 font-semibold text-[#0F5B5B] hover:bg-[#E8F2EF]"
           >
             Daftar di Rentify
           </Link>

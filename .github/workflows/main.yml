@@ -87,4 +87,7 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Run backend tests
-        run: node --test dist/__tests__/*.test.js
+        run: |
+          AUTH_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('base64')")"
+          export AUTH_SECRET
+          node --test dist/__tests__/*.test.js

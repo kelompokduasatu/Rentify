@@ -1,6 +1,7 @@
 import { BACKEND_URL } from "./session";
 
 export type BookingStatus = "PENDING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
+export type BookingStatusUpdate = "ONGOING" | "COMPLETED" | "CANCELLED";
 export type PaymentMethod = "VIRTUAL_ACCOUNT" | "E_WALLET" | "BANK_TRANSFER";
 
 export interface Booking {
@@ -12,7 +13,8 @@ export interface Booking {
   status_booking: BookingStatus;
   durationDays: number;
   totalHarga: number;
-  vehicle: { id: number; merk_model: string; lokasi: string };
+  vehicle: { id: number; host_id: string; merk_model: string; lokasi: string };
+  guest?: { id: string; name: string | null };
   payment: { status_pembayaran: "PAID" | "FAILED" } | null;
 }
 
@@ -47,8 +49,8 @@ function json(method: "POST" | "PATCH", body: object): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-export async function listBookings(signal?: AbortSignal) {
-  const data = await bookingRequest<{ bookings: Booking[] }>("/api/bookings?role=guest", { signal });
+export async function listBookings(signal?: AbortSignal, role: "guest" | "host" = "guest") {
+  const data = await bookingRequest<{ bookings: Booking[] }>(`/api/bookings?role=${role}`, { signal });
   return data.bookings;
 }
 
@@ -75,8 +77,16 @@ export async function simulatePayment(id: number, method: PaymentMethod, outcome
   return data;
 }
 
-export async function cancelBooking(id: number) {
-  await bookingRequest(`/api/bookings/${id}/status`, json("PATCH", { status_booking: "CANCELLED" }));
+export async function updateBookingStatus(id: number, status: BookingStatusUpdate) {
+  const data = await bookingRequest<{ booking: Booking }>(
+    `/api/bookings/${id}/status`,
+    json("PATCH", { status_booking: status }),
+  );
+  return data.booking;
+}
+
+export function cancelBooking(id: number) {
+  return updateBookingStatus(id, "CANCELLED");
 }
 
 export function bookingErrorMessage(error: unknown, fallback: string) {
@@ -88,7 +98,7 @@ export function loginHref(next: string) {
 }
 
 export function bookingReturnPath(value: string | null) {
-  if (!value || !/^\/(?:vehicles\/[1-9]\d*|bookings(?:\/[1-9]\d*)?)(?:\?|$)/.test(value)) return "/profile";
+  if (!value || !/^\/(?:vehicles\/[1-9]\d*|bookings(?:\/[1-9]\d*)?|host\/dashboard(?:\/[1-9]\d*)?)(?:\?|$)/.test(value)) return "/profile";
   const url = new URL(value, "https://rentify.invalid");
   return url.origin === "https://rentify.invalid" ? url.pathname + url.search : "/profile";
 }

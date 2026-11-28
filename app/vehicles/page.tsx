@@ -5,7 +5,8 @@ import { Suspense } from "react";
 import Navbar from "@/components/Navbar";
 import CatalogRetry from "@/components/CatalogRetry";
 import VehiclePhoto from "@/components/VehiclePhoto";
-import { listVehicles, photoUrl, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
+import { listVehicles, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
 
 export const metadata: Metadata = { title: "Jelajahi kendaraan | Rentify" };
 
@@ -47,7 +48,7 @@ async function VehicleResults({ query }: { query: string }) {
           <li key={vehicle.id} className="min-w-0">
             <Link href={`/vehicles/${vehicle.id}${query ? `?${query}` : ""}`} prefetch={false}
               className="block h-full overflow-hidden rounded-2xl border border-[#EBEEEA] bg-white shadow-sm transition hover:border-[#0F5B5B] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0F5B5B]">
-              <VehiclePhoto src={photoUrl(vehicle.foto_url)} name={vehicle.merk_model} />
+              <VehiclePhoto src={vehiclePhotoUrl(vehicle.foto_url)} name={vehicle.merk_model} />
               <div className="space-y-2 p-4">
                 <h3 className="break-words text-lg font-bold">{vehicle.merk_model}</h3>
                 <p className="text-sm text-[#465454]">{vehicle.lokasi} · {vehicleSpecs(vehicle)}</p>

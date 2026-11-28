@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import CatalogRetry from "@/components/CatalogRetry";
 import VehiclePhoto from "@/components/VehiclePhoto";
-import { getVehicle, photoUrl, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
+import { getVehicle, rupiah, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
 
 const panel = "rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6";
 const date = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeZone: "UTC" });
@@ -33,7 +34,7 @@ export default async function VehiclePage({ params, searchParams }: {
             </header>
             <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <div className="overflow-hidden rounded-2xl border border-[#EBEEEA] shadow-sm">
-                <VehiclePhoto src={photoUrl(vehicle.foto_url)} name={vehicle.merk_model} eager />
+                <VehiclePhoto src={vehiclePhotoUrl(vehicle.foto_url)} name={vehicle.merk_model} eager />
               </div>
               <aside aria-label="Tarif dan ketersediaan" className={panel}>
                 <h2 className="text-lg font-semibold">Tarif sewa</h2>

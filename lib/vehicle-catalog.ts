@@ -70,16 +70,6 @@ export async function getVehicle(id: string): Promise<VehicleDetails | null> {
   return data.vehicle;
 }
 
-export function photoUrl(value: string) {
-  if (!value?.trim()) return "";
-  try {
-    const url = new URL(value, publicBackend);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : "";
-  } catch {
-    return "";
-  }
-}
-
 export const rupiah = new Intl.NumberFormat("id-ID", {
   style: "currency",
   currency: "IDR",

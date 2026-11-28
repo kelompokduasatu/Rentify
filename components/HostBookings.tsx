@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import Navbar from "@/components/Navbar";
+import BookingReview from "@/components/BookingReview";
 import { Button } from "@/components/ui/Button";
 import { BookingError, bookingErrorMessage, bookingLabels, getBooking, listBookings, loginHref, updateBookingStatus, type Booking, type BookingStatus, type BookingStatusUpdate } from "@/lib/bookings";
 import { actionsForHost, hostActions, hostDashboardHref } from "@/lib/host-bookings";
@@ -234,6 +235,7 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
           <>
             <p className="text-sm font-semibold text-[#0F5B5B]">Pesanan #{state.booking.id}</p>
             <h1 className="mb-5 mt-1 text-3xl font-bold tracking-tight">{state.booking.vehicle.merk_model}</h1>
+            {state.booking.status_booking === "COMPLETED" && notice && <p role="status" className="mb-4 rounded-lg bg-[#EBF4EE] p-3 text-sm text-[#2D624C]">{notice}</p>}
             <div className="grid items-start gap-4 lg:grid-cols-2">
               <section className={panel}>
                 <h2 className="mb-3 text-xl font-bold">Detail pesanan</h2>
@@ -246,34 +248,38 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
                   <div className="flex justify-between gap-4 border-t border-[#EBEEEA] pt-3 font-semibold"><dt>Total sewa</dt><dd>{rupiah.format(state.booking.totalHarga)}</dd></div>
                 </dl>
               </section>
-              <section className={panel}>
-                <h2 className="text-xl font-bold">Kelola pesanan</h2>
-                {notice && <p role="status" className="mt-3 rounded-lg bg-[#EBF4EE] p-3 text-sm text-[#2D624C]">{notice}</p>}
-                {error && <p role="alert" className="mt-3 rounded-lg bg-[#FBEDEA] p-3 text-sm text-[#A33D36]">{error}</p>}
-                {needsRefresh ? <Button type="button" size="small" className="mt-4" onClick={retry}>Muat ulang status</Button>
-                  : selected ? (
-                    <div className="mt-4 space-y-3">
-                      <p className="text-sm text-[#465454]">{hostActions[selected].prompt}</p>
-                      {selected === "CANCELLED" && state.booking.payment?.status_pembayaran === "PAID" && (
-                        <p className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">Pembayaran simulasi tetap tercatat setelah pesanan dibatalkan.</p>
-                      )}
-                      <div className="flex flex-wrap gap-2">
-                        <Button type="button" size="small" onClick={() => void changeStatus()} isLoading={busy}>Konfirmasi</Button>
-                        <Button type="button" size="small" variant="ghost" disabled={busy} onClick={() => setSelected(undefined)}>Kembali</Button>
+              {state.booking.status_booking === "COMPLETED" ? (
+                <BookingReview booking={state.booking} userId={state.hostId} perspective="host" returnPath={hostDashboardHref(id, filter)} />
+              ) : (
+                <section className={panel}>
+                  <h2 className="text-xl font-bold">Kelola pesanan</h2>
+                  {notice && <p role="status" className="mt-3 rounded-lg bg-[#EBF4EE] p-3 text-sm text-[#2D624C]">{notice}</p>}
+                  {error && <p role="alert" className="mt-3 rounded-lg bg-[#FBEDEA] p-3 text-sm text-[#A33D36]">{error}</p>}
+                  {needsRefresh ? <Button type="button" size="small" className="mt-4" onClick={retry}>Muat ulang status</Button>
+                    : selected ? (
+                      <div className="mt-4 space-y-3">
+                        <p className="text-sm text-[#465454]">{hostActions[selected].prompt}</p>
+                        {selected === "CANCELLED" && state.booking.payment?.status_pembayaran === "PAID" && (
+                          <p className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">Pembayaran simulasi tetap tercatat setelah pesanan dibatalkan.</p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="button" size="small" onClick={() => void changeStatus()} isLoading={busy}>Konfirmasi</Button>
+                          <Button type="button" size="small" variant="ghost" disabled={busy} onClick={() => setSelected(undefined)}>Kembali</Button>
+                        </div>
                       </div>
-                    </div>
-                  ) : actionsForHost(state.booking.status_booking).length ? (
-                    <div className="mt-4 flex flex-wrap gap-2">
-                      {actionsForHost(state.booking.status_booking).map((action) => (
-                        <Button key={action} type="button" size="small" variant={action === "CANCELLED" ? "secondary" : "primary"} onClick={() => {
-                          setNotice("");
-                          setError("");
-                          setSelected(action);
-                        }}>{hostActions[action].label}</Button>
-                      ))}
-                    </div>
-                  ) : <p className="mt-3 text-sm text-[#465454]">Pesanan ini sudah ditutup.</p>}
-              </section>
+                    ) : actionsForHost(state.booking.status_booking).length ? (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {actionsForHost(state.booking.status_booking).map((action) => (
+                          <Button key={action} type="button" size="small" variant={action === "CANCELLED" ? "secondary" : "primary"} onClick={() => {
+                            setNotice("");
+                            setError("");
+                            setSelected(action);
+                          }}>{hostActions[action].label}</Button>
+                        ))}
+                      </div>
+                    ) : <p className="mt-3 text-sm text-[#465454]">Pesanan ini sudah ditutup.</p>}
+                </section>
+              )}
             </div>
           </>
         )}

@@ -4,6 +4,12 @@ export type BookingStatus = "PENDING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | 
 export type BookingStatusUpdate = "ONGOING" | "COMPLETED" | "CANCELLED";
 export type PaymentMethod = "VIRTUAL_ACCOUNT" | "E_WALLET" | "BANK_TRANSFER";
 
+export interface Review {
+  id: number;
+  rating: number;
+  testimoni: string;
+}
+
 export interface Booking {
   id: number;
   guest_id: string;
@@ -15,6 +21,7 @@ export interface Booking {
   totalHarga: number;
   vehicle: { id: number; host_id: string; merk_model: string; lokasi: string };
   guest?: { id: string; name: string | null };
+  reviews?: (Review & { reviewer_id: string })[];
   payment: { status_pembayaran: "PAID" | "FAILED" } | null;
 }
 
@@ -87,6 +94,12 @@ export async function updateBookingStatus(id: number, status: BookingStatusUpdat
 
 export function cancelBooking(id: number) {
   return updateBookingStatus(id, "CANCELLED");
+}
+
+export async function createReview(bookingId: number, rating: number, testimoni: string) {
+  const data = await bookingRequest<{ review: Review }>("/api/reviews",
+    json("POST", { booking_id: bookingId, rating, testimoni }));
+  return data.review;
 }
 
 export function bookingErrorMessage(error: unknown, fallback: string) {

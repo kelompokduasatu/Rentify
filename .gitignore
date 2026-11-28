@@ -47,6 +47,7 @@ next-env.d.ts
 
 # backend build output
 /backend/dist
+/backend/uploads
 
 # markdown
 ARSITEKTUR.md

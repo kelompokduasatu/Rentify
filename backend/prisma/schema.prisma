@@ -101,12 +101,28 @@ model VerificationToken {
 // MODUL RENTAL & OPERASIONAL (SESUAI ERD)
 // ==========================================
 
+enum VehicleCategory {
+  MOBIL
+  MOTOR
+}
+
+enum TransmissionType {
+  AUTOMATIC
+  MANUAL
+}
+
 model Vehicle {
-  id                  Int       @id @default(autoincrement())
+  id                  Int              @id @default(autoincrement())
   host_id             String
   merk_model          String
+  kategori            VehicleCategory  @default(MOBIL)
   harga_per_hari      Int
-  status_ketersediaan String
+  foto_url            String
+  transmisi           TransmissionType @default(AUTOMATIC)
+  kapasitas           Int
+  lokasi              String
+  deskripsi           String?          @db.Text
+  status_ketersediaan String           @default("AVAILABLE")
 
   host     User      @relation(fields: [host_id], references: [id], onDelete: Cascade)
   bookings Booking[]

@@ -4,8 +4,12 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { ExpressAuth } from "@auth/express";
 import { authConfig } from "./lib/auth";
+import { UPLOADS_ROOT_DIR } from "./lib/vehicleMedia";
 import { requireRole } from "./middleware/requireRole";
 import { authRoutes } from "./routes/authRoutes";
+import { bookingRoutes } from "./routes/bookingRoutes";
+import { paymentRoutes } from "./routes/paymentRoutes";
+import { vehicleRoutes } from "./routes/vehicleRoutes";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
@@ -19,15 +23,18 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "8mb" }));
+app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 app.use(cookieParser());
+app.use("/uploads", express.static(UPLOADS_ROOT_DIR, { index: false, maxAge: "7d" }));
 
 app.get("/", (_req, res) => {
   res.json({
     success: true,
-    message: "Rentify Backend API — modul Autentikasi.",
+    message: "Rentify Backend API — modul Autentikasi & Armada Kendaraan.",
     endpoints: {
+      validateRegister: "POST /api/auth/validate-register",
+      verifyLivenessDummy: "POST /api/auth/verify-liveness-dummy",
       register: "POST /api/auth/register",
       me: "GET /api/auth/me",
       signIn: "GET /api/auth/signin",
@@ -35,6 +42,18 @@ app.get("/", (_req, res) => {
       credentialsCallback: "POST /api/auth/callback/credentials",
       session: "GET /api/auth/session",
       signOut: "POST /api/auth/signout",
+      listVehicles: "GET /api/vehicles",
+      myFleet: "GET /api/vehicles/my-fleet",
+      uploadVehiclePhoto: "POST /api/vehicles/upload-photo",
+      createVehicle: "POST /api/vehicles",
+      vehicleDetail: "GET /api/vehicles/:id",
+      updateVehicle: "PATCH /api/vehicles/:id",
+      deleteVehicle: "DELETE /api/vehicles/:id",
+      createBooking: "POST /api/bookings",
+      listBookings: "GET /api/bookings",
+      bookingDetail: "GET /api/bookings/:id",
+      updateBookingStatus: "PATCH /api/bookings/:id/status",
+      simulatePayment: "POST /api/payments/simulate",
       hostPing: "GET /api/host/ping",
       guestPing: "GET /api/guest/ping",
     },
@@ -47,6 +66,9 @@ app.get("/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/auth/*", ExpressAuth(authConfig));
+app.use("/api/vehicles", vehicleRoutes);
+app.use("/api/bookings", bookingRoutes);
+app.use("/api/payments", paymentRoutes);
 
 app.get("/api/host/ping", requireRole("HOST", "ADMIN"), (_req, res) => {
   const session = res.locals.session;
@@ -69,6 +91,41 @@ app.get("/api/guest/ping", requireRole("GUEST", "ADMIN"), (_req, res) => {
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Endpoint tidak ditemukan." });
 });
+
+app.use(
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const httpErr = err as { type?: string; status?: number };
+    if (httpErr?.type === "entity.too.large" || httpErr?.status === 413) {
+      res.status(413).json({
+        success: false,
+        message: "Ukuran payload terlalu besar (maksimal 8 MB).",
+      });
+      return;
+    }
+
+    if (
+      err instanceof SyntaxError &&
+      (httpErr?.type === "entity.parse.failed" || httpErr?.status === 400)
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Format JSON pada body request tidak valid.",
+      });
+      return;
+    }
+
+    console.error("[Express Error]", err);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan internal pada server.",
+    });
+  }
+);
 
 app.listen(PORT, () => {
   console.log(`Rentify backend berjalan di http://localhost:${PORT}`);

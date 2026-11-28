@@ -8,9 +8,10 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { label: "Explore", href: "#", isActive: true },
-  { label: "Become a Host", href: "#" },
-  { label: "Help", href: "#" },
+  { label: "Explore", href: "/home" },
+  { label: "Host Fleet", href: "/host/vehicles" },
+  { label: "Upload Vehicle", href: "/host/vehicles/new" },
+  { label: "Profile", href: "/profile" },
 ];
 
 export default function Navbar() {
@@ -29,17 +30,17 @@ export default function Navbar() {
         <nav className="flex items-center gap-2 sm:gap-5">
           <div className="hidden sm:flex items-center gap-2">
             {NAV_ITEMS.map((item) => (
-              <a
+              <Link
                 key={item.label}
                 href={item.href}
                 className={
                   item.isActive
                     ? "px-3.5 py-1.5 rounded-lg bg-[#e6f0ee] text-[#135d54] text-xs sm:text-sm font-medium transition-colors"
-                    : "px-3 py-1.5 rounded-lg text-stone-700 hover:text-[#135d54] text-xs sm:text-sm font-medium transition-colors"
+                    : "px-3 py-1.5 rounded-lg text-stone-700 hover:text-[#135d54] hover:bg-[#e6f0ee]/40 text-xs sm:text-sm font-medium transition-colors"
                 }
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
           </div>
 

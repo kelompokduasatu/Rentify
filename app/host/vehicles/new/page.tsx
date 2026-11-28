@@ -3,21 +3,13 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import FleetAccessMessage from "@/components/FleetAccessMessage";
 import Navbar from "@/components/Navbar";
-
-const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
+import { BACKEND_URL, canManageFleet, readSession, type SessionUser } from "@/lib/session";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 
 type VehicleCategory = "MOBIL" | "MOTOR";
 type TransmissionType = "AUTOMATIC" | "MANUAL";
-
-interface UserSession {
-  id: string;
-  name: string | null;
-  email: string | null;
-  role: "HOST" | "GUEST" | "ADMIN";
-  verificationStatus: "UNVERIFIED" | "PENDING" | "VERIFIED" | "REJECTED";
-}
 
 export interface VehicleFieldErrors {
   merk_model?: string[];
@@ -46,8 +38,9 @@ const CITY_SUGGESTIONS = [
 export default function NewVehiclePage() {
   const router = useRouter();
 
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
 
   const [merkModel, setMerkModel] = useState("");
   const [kategori, setKategori] = useState<VehicleCategory>("MOBIL");
@@ -69,23 +62,17 @@ export default function NewVehiclePage() {
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    let ignore = false;
+    const controller = new AbortController();
+    const { signal } = controller;
 
     async function fetchSession() {
       try {
-        const res = await fetch(`${BACKEND_URL}/api/auth/me`, {
-          credentials: "include",
-        });
-        if (!ignore && res.ok) {
-          const data = await res.json();
-          if (data.success && data.user) {
-            setCurrentUser(data.user);
-          }
-        }
+        const user = await readSession(signal);
+        if (!signal.aborted) setCurrentUser(user);
       } catch {
-        // Biarkan currentUser null jika gagal mengambil sesi
+        if (!signal.aborted) setSessionError(true);
       } finally {
-        if (!ignore) {
+        if (!signal.aborted) {
           setAuthChecking(false);
         }
       }
@@ -93,7 +80,7 @@ export default function NewVehiclePage() {
 
     fetchSession();
     return () => {
-      ignore = true;
+      controller.abort();
       if (announceTimerRef.current) {
         clearTimeout(announceTimerRef.current);
       }
@@ -267,6 +254,7 @@ export default function NewVehiclePage() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (!canManageFleet(currentUser) || submitting) return;
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -338,10 +326,8 @@ export default function NewVehiclePage() {
       ? `Rp ${Number(hargaPerHari.trim()).toLocaleString("id-ID")} / hari`
       : null;
 
-  const isAuthorizedHost =
-    currentUser &&
-    (currentUser.role === "HOST" || currentUser.role === "ADMIN") &&
-    currentUser.verificationStatus === "VERIFIED";
+  const isAuthorizedHost = canManageFleet(currentUser);
+  const photoPreviewUrl = vehiclePhotoUrl(fotoUrl);
 
   const baseInputClass =
     "w-full min-h-12 px-3.5 py-3 bg-white border border-stone-400 rounded-lg text-base text-stone-900 placeholder:text-stone-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#135d54] focus:border-[#135d54] user-invalid:border-red-600 user-invalid:bg-red-50/30 transition-colors";
@@ -376,79 +362,30 @@ export default function NewVehiclePage() {
             </p>
           </div>
 
-          <Link
-            href="/host/vehicles"
-            className="inline-flex items-center justify-center min-h-11 px-4 py-2.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-sm font-medium text-stone-700 transition-colors self-start"
-          >
-            &larr; Lihat Armada Saya
-          </Link>
+          {!authChecking && isAuthorizedHost && (
+            <Link
+              href="/host/vehicles"
+              className="inline-flex items-center justify-center min-h-11 px-4 py-2.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-sm font-medium text-stone-700 transition-colors self-start"
+            >
+              &larr; Lihat Armada Saya
+            </Link>
+          )}
         </div>
 
-        {/* Host Verification / Session Status Banner */}
-        {!authChecking && !currentUser && (
-          <div
-            role="alert"
-            className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-300 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div>
-              <p className="font-semibold">
-                <span role="img" aria-label="Warning">
-                  ⚠️
-                </span>{" "}
-                Anda belum login sebagai Host
-              </p>
-              <p className="mt-0.5 text-xs sm:text-sm text-amber-800">
-                Hanya pengguna dengan peran <strong>HOST</strong> berstatus{" "}
-                <strong>VERIFIED</strong> yang dapat menyimpan kendaraan ke database.
-                Gunakan akun demo <code>host@rentify.test</code> (password:{" "}
-                <code>password123</code>) di halaman Login.
-              </p>
-            </div>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center min-h-11 px-4 py-2 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors"
-            >
-              Login Sekarang &rarr;
-            </Link>
+        {authChecking && (
+          <div role="status" className="rounded-2xl border border-stone-200 bg-white p-8 text-center text-sm text-stone-600">
+            Memeriksa akses pengelolaan armada…
           </div>
         )}
-
-        {!authChecking && currentUser && !isAuthorizedHost && (
-          <div
-            role="alert"
-            className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800"
-          >
-            <p className="font-semibold">
-              <span role="img" aria-label="Error">
-                ❌
-              </span>{" "}
-              Akses Terbatas untuk Host Terverifikasi
-            </p>
-            <p className="mt-1 text-xs sm:text-sm">
-              Anda saat ini login sebagai <strong>{currentUser.email}</strong>{" "}
-              (Peran: <code>{currentUser.role}</code>, Status:{" "}
-              <code>{currentUser.verificationStatus}</code>). Pengunggahan
-              armada memerlukan akun dengan peran <code>HOST</code> dan status{" "}
-              <code>VERIFIED</code>.
-            </p>
+        {!authChecking && sessionError && (
+          <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+            Sesi akun belum bisa diperiksa. Muat ulang halaman untuk mencoba lagi.
           </div>
         )}
-
-        {!authChecking && isAuthorizedHost && (
-          <div className="mb-6 p-3.5 rounded-xl bg-[#e6f0ee] border border-[#135d54]/25 text-xs sm:text-sm text-[#135d54] flex items-center justify-between gap-3">
-            <span>
-              Login aktif sebagai Host terverifikasi:{" "}
-              <strong>{currentUser.name ?? currentUser.email}</strong> (
-              <code>{currentUser.verificationStatus}</code>)
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#135d54] text-white text-xs font-semibold">
-              HOST VERIFIED
-            </span>
-          </div>
+        {!authChecking && !sessionError && !isAuthorizedHost && (
+          <FleetAccessMessage user={currentUser} />
         )}
-
-        {/* Form Card */}
-        <section className="bg-white rounded-2xl p-6 sm:p-10 shadow-sm border border-stone-200/90">
+        {!authChecking && isAuthorizedHost && <section className="bg-white rounded-2xl p-6 sm:p-10 shadow-sm border border-stone-200/90">
           {/* Submission Alerts */}
           {errorMessage && (
             <div
@@ -903,12 +840,12 @@ export default function NewVehiclePage() {
               )}
 
               {/* Live Preview */}
-              {fotoUrl.trim() && !fieldErrors.foto_url?.length && (
+              {photoPreviewUrl && !fieldErrors.foto_url?.length && (
                 <div className="mt-3 p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-4">
                   <div className="w-28 h-20 rounded-lg overflow-hidden bg-stone-200 flex-shrink-0 border border-stone-300">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={fotoUrl.trim()}
+                      src={photoPreviewUrl}
                       alt="Pratinjau foto kendaraan"
                       className="w-full h-full object-cover"
                     />
@@ -991,7 +928,7 @@ export default function NewVehiclePage() {
               </button>
             </div>
           </form>
-        </section>
+        </section>}
       </main>
     </div>
   );

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import FleetAccessMessage from "@/components/FleetAccessMessage";
 import Navbar from "@/components/Navbar";
 import { BACKEND_URL, canManageFleet, readSession, type SessionUser } from "@/lib/session";
+import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 
 type VehicleCategory = "MOBIL" | "MOTOR";
 type TransmissionType = "AUTOMATIC" | "MANUAL";
@@ -326,6 +327,7 @@ export default function NewVehiclePage() {
       : null;
 
   const isAuthorizedHost = canManageFleet(currentUser);
+  const photoPreviewUrl = vehiclePhotoUrl(fotoUrl);
 
   const baseInputClass =
     "w-full min-h-12 px-3.5 py-3 bg-white border border-stone-400 rounded-lg text-base text-stone-900 placeholder:text-stone-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#135d54] focus:border-[#135d54] user-invalid:border-red-600 user-invalid:bg-red-50/30 transition-colors";
@@ -838,12 +840,12 @@ export default function NewVehiclePage() {
               )}
 
               {/* Live Preview */}
-              {fotoUrl.trim() && !fieldErrors.foto_url?.length && (
+              {photoPreviewUrl && !fieldErrors.foto_url?.length && (
                 <div className="mt-3 p-3 rounded-xl border border-stone-200 bg-stone-50 flex items-center gap-4">
                   <div className="w-28 h-20 rounded-lg overflow-hidden bg-stone-200 flex-shrink-0 border border-stone-300">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={fotoUrl.trim()}
+                      src={photoPreviewUrl}
                       alt="Pratinjau foto kendaraan"
                       className="w-full h-full object-cover"
                     />

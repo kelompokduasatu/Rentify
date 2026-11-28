@@ -6,6 +6,7 @@ const backend = process.env.RENTIFY_BACKEND_URL ?? publicBackend;
 
 export interface Vehicle {
   id: number;
+  host_id: string;
   merk_model: string;
   kategori: "MOBIL" | "MOTOR";
   harga_per_hari: number;
@@ -74,12 +75,6 @@ export async function getVehicle(id: string): Promise<VehicleDetails | null> {
 export function photoUrl(value: string) {
   return vehiclePhotoUrl(value);
 }
-
-export const rupiah = new Intl.NumberFormat("id-ID", {
-  style: "currency",
-  currency: "IDR",
-  maximumFractionDigits: 0,
-});
 
 export function vehicleSpecs(vehicle: Vehicle) {
   const transmission = vehicle.transmisi === "AUTOMATIC" ? "Otomatis" : "Manual";

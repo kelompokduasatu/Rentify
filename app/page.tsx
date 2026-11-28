@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { bookingReturnPath } from "@/lib/bookings";
 import { signIn } from "@/lib/session";
 
 export default function LoginPage() {
@@ -22,7 +23,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await signIn(String(form.get("email")).trim(), String(form.get("password")));
-      router.replace("/profile");
+      router.replace(bookingReturnPath(new URLSearchParams(window.location.search).get("next")));
     } catch (error) {
       setError(error instanceof TypeError
         ? "Layanan login tidak dapat dihubungi. Coba lagi sebentar."

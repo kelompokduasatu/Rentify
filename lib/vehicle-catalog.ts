@@ -1,4 +1,5 @@
 import "server-only";
+import { vehiclePhotoUrl } from "./vehicle-photo-url";
 
 const publicBackend = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";
 const backend = process.env.RENTIFY_BACKEND_URL ?? publicBackend;
@@ -68,6 +69,10 @@ export async function getVehicle(id: string): Promise<VehicleDetails | null> {
   const data: { success: boolean; vehicle?: VehicleDetails } = await response.json();
   if (!data.success || !data.vehicle) throw new Error("Detail kendaraan tidak dapat dimuat.");
   return data.vehicle;
+}
+
+export function photoUrl(value: string) {
+  return vehiclePhotoUrl(value);
 }
 
 export const rupiah = new Intl.NumberFormat("id-ID", {

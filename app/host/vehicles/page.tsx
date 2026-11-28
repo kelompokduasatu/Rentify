@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import Navbar from "@/components/Navbar";
 import VehiclePhoto from "@/components/VehiclePhoto";
 import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
+import Navbar from "@/components/Navbar";
 
 const BACKEND_URL =
   process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:4000";

@@ -98,7 +98,7 @@ export function loginHref(next: string) {
 }
 
 export function bookingReturnPath(value: string | null) {
-  if (!value || !/^\/(?:vehicles\/[1-9]\d*|bookings(?:\/[1-9]\d*)?|host\/dashboard(?:\/[1-9]\d*)?)(?:\?|$)/.test(value)) return "/profile";
+  if (!value || !/^\/(?:vehicles\/[1-9]\d*|bookings(?:\/[1-9]\d*)?|host\/dashboard(?:\/[1-9]\d*)?|host\/vehicles\/[1-9]\d*\/edit)(?:\?|$)/.test(value)) return "/profile";
   const url = new URL(value, "https://rentify.invalid");
   return url.origin === "https://rentify.invalid" ? url.pathname + url.search : "/profile";
 }

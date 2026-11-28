@@ -45,6 +45,9 @@ export default function Navbar() {
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            <Link href="/about" className="text-xs font-medium text-teal-800 hover:underline sm:text-sm">
+              Tentang
+            </Link>
             <Link
               href="/register"
               className="px-4 sm:px-6 py-2 rounded-lg bg-[#135d54] hover:bg-[#0f4a43] text-white text-xs sm:text-sm font-medium transition-colors"

@@ -1,6 +1,11 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import {
+  getSupabaseAdminClient,
+  getSupabaseStorageBucket,
+  getSupabaseUrl,
+} from "./supabase";
 
 export const MAX_VEHICLE_PHOTO_BYTES = 5 * 1024 * 1024; // 5 MB
 export const UPLOADS_ROOT_DIR = path.resolve(process.cwd(), "uploads");
@@ -161,54 +166,163 @@ export function parseAndValidateImageBase64(
   };
 }
 
+export interface VehiclePhotoStorage {
+  upload(
+    path: string,
+    buffer: Buffer,
+    contentType: string
+  ): Promise<{ publicUrl: string }>;
+  remove(path: string): Promise<void>;
+  supabaseUrl: string;
+  bucket: string;
+}
+
 /**
- * Menyimpan foto kendaraan tervalidasi ke direktori lokal `uploads/vehicles/`.
+ * Mengembalikan implementasi storage default berbasis Supabase Storage.
+ */
+export function getDefaultSupabasePhotoStorage(): VehiclePhotoStorage {
+  const supabase = getSupabaseAdminClient();
+  const bucket = getSupabaseStorageBucket();
+  const supabaseUrl = getSupabaseUrl();
+
+  return {
+    supabaseUrl,
+    bucket,
+    async upload(objectPath: string, buffer: Buffer, contentType: string) {
+      const { error } = await supabase.storage
+        .from(bucket)
+        .upload(objectPath, buffer, {
+          contentType,
+          upsert: false,
+        });
+
+      if (error) {
+        throw new Error(
+          `Gagal mengunggah foto ke Supabase Storage: ${error.message}`
+        );
+      }
+
+      const { data } = supabase.storage.from(bucket).getPublicUrl(objectPath);
+      return { publicUrl: data.publicUrl };
+    },
+    async remove(objectPath: string) {
+      const { error } = await supabase.storage.from(bucket).remove([objectPath]);
+      if (error) {
+        console.error("[deleteVehiclePhotoIfOwned]", error);
+      }
+    },
+  };
+}
+
+/**
+ * Mengekstrak object path di bucket Supabase Storage dari URL publiknya.
+ * Mengembalikan null bila URL tidak berasal dari origin/bucket Supabase yang sesuai
+ * atau mengandung path traversal.
+ */
+export function extractSupabaseStoragePath(
+  fotoUrl: string,
+  supabaseUrl: string,
+  bucket: string
+): string | null {
+  if (!fotoUrl || !supabaseUrl || !bucket) {
+    return null;
+  }
+
+  try {
+    const url = new URL(fotoUrl.trim());
+    const base = new URL(supabaseUrl.trim());
+    if (url.origin !== base.origin) {
+      return null;
+    }
+
+    const prefix = `/storage/v1/object/public/${bucket}/`;
+    if (!url.pathname.startsWith(prefix)) {
+      return null;
+    }
+
+    const rawObjectPath = url.pathname.slice(prefix.length);
+    const decodedPath = decodeURIComponent(rawObjectPath);
+    if (
+      !decodedPath ||
+      decodedPath.includes("..") ||
+      decodedPath.includes("\\")
+    ) {
+      return null;
+    }
+
+    return decodedPath;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Menyimpan foto kendaraan tervalidasi ke Supabase Storage.
  */
 export async function saveVehiclePhoto(
-  dataUrl: string
+  dataUrl: string,
+  storage?: VehiclePhotoStorage
 ): Promise<SaveVehiclePhotoResult> {
   const parsed = parseAndValidateImageBase64(dataUrl);
   if (!parsed.ok) {
     return parsed;
   }
 
-  await fs.mkdir(VEHICLE_UPLOADS_DIR, { recursive: true });
   const filename = `${crypto.randomUUID()}.${parsed.ext}`;
-  const targetPath = path.join(VEHICLE_UPLOADS_DIR, filename);
-
-  await fs.writeFile(targetPath, parsed.buffer);
+  const targetStorage = storage ?? getDefaultSupabasePhotoStorage();
+  const { publicUrl } = await targetStorage.upload(
+    filename,
+    parsed.buffer,
+    parsed.mimeType
+  );
 
   return {
     ok: true,
-    foto_url: `/uploads/vehicles/${filename}`,
+    foto_url: publicUrl,
     mimeType: parsed.mimeType,
     sizeBytes: parsed.sizeBytes,
   };
 }
 
 /**
- * Menghapus file foto lokal yang sebelumnya diunggah ke `/uploads/vehicles/`
- * secara aman (best-effort, tidak menyentuh path lain seperti `/hrv.webp`).
+ * Menghapus file foto kendaraan yang dimiliki oleh sistem (baik di Supabase Storage
+ * maupun file legacy lokal `/uploads/vehicles/`) secara aman (best-effort).
  */
-export async function deleteLocalVehiclePhotoIfOwned(
-  fotoUrl: string
+export async function deleteVehiclePhotoIfOwned(
+  fotoUrl: string,
+  storage?: VehiclePhotoStorage
 ): Promise<void> {
-  if (!/^\/uploads\/vehicles\/[a-f0-9-]+\.(jpg|png|webp)$/i.test(fotoUrl)) {
+  if (/^\/uploads\/vehicles\/[a-f0-9-]+\.(jpg|png|webp)$/i.test(fotoUrl)) {
+    const filename = path.posix.basename(fotoUrl);
+    const resolved = path.resolve(VEHICLE_UPLOADS_DIR, filename);
+
+    if (!resolved.startsWith(VEHICLE_UPLOADS_DIR + path.sep)) {
+      return;
+    }
+
+    try {
+      await fs.unlink(resolved);
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
+        console.error("[deleteVehiclePhotoIfOwned]", err);
+      }
+    }
     return;
   }
 
-  const filename = path.posix.basename(fotoUrl);
-  const resolved = path.resolve(VEHICLE_UPLOADS_DIR, filename);
-
-  if (!resolved.startsWith(VEHICLE_UPLOADS_DIR + path.sep)) {
+  const supabaseUrl = storage ? storage.supabaseUrl : getSupabaseUrl();
+  const bucket = storage ? storage.bucket : getSupabaseStorageBucket();
+  const objectPath = extractSupabaseStoragePath(fotoUrl, supabaseUrl, bucket);
+  if (!objectPath) {
     return;
   }
 
   try {
-    await fs.unlink(resolved);
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
-      console.error("[deleteLocalVehiclePhotoIfOwned]", err);
-    }
+    const targetStorage = storage ?? getDefaultSupabasePhotoStorage();
+    await targetStorage.remove(objectPath);
+  } catch (err) {
+    console.error("[deleteVehiclePhotoIfOwned]", err);
   }
 }
+
+export const deleteLocalVehiclePhotoIfOwned = deleteVehiclePhotoIfOwned;

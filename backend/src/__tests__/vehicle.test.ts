@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import http from "node:http";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import express from "express";
 import {
@@ -11,12 +9,13 @@ import {
   summarizeRatings,
 } from "../lib/vehicleHelpers";
 import {
-  deleteLocalVehiclePhotoIfOwned,
+  deleteVehiclePhotoIfOwned,
+  extractSupabaseStoragePath,
   isSafeVehiclePhotoUrl,
   MAX_VEHICLE_PHOTO_BYTES,
   parseAndValidateImageBase64,
   saveVehiclePhoto,
-  VEHICLE_UPLOADS_DIR,
+  type VehiclePhotoStorage,
 } from "../lib/vehicleMedia";
 import {
   vehicleInputSchema,
@@ -134,29 +133,103 @@ describe("vehicleMedia", () => {
     assert.equal(oversized.ok, false);
   });
 
-  it("saveVehiclePhoto menyimpan file dan deleteLocalVehiclePhotoIfOwned menghapusnya dengan aman", async () => {
+  it("extractSupabaseStoragePath mengekstrak path valid dan menolak origin/bucket berbeda atau traversal", () => {
+    const supabaseUrl = "https://test-project.supabase.co";
+    const bucket = "vehicle-photos";
+
+    assert.equal(
+      extractSupabaseStoragePath(
+        "https://test-project.supabase.co/storage/v1/object/public/vehicle-photos/abc-123.png",
+        supabaseUrl,
+        bucket
+      ),
+      "abc-123.png"
+    );
+    assert.equal(
+      extractSupabaseStoragePath(
+        "https://other-project.supabase.co/storage/v1/object/public/vehicle-photos/abc-123.png",
+        supabaseUrl,
+        bucket
+      ),
+      null
+    );
+    assert.equal(
+      extractSupabaseStoragePath(
+        "https://test-project.supabase.co/storage/v1/object/public/other-bucket/abc-123.png",
+        supabaseUrl,
+        bucket
+      ),
+      null
+    );
+    assert.equal(
+      extractSupabaseStoragePath(
+        "https://test-project.supabase.co/storage/v1/object/public/vehicle-photos/../secret.png",
+        supabaseUrl,
+        bucket
+      ),
+      null
+    );
+    assert.equal(
+      extractSupabaseStoragePath("/hrv.webp", supabaseUrl, bucket),
+      null
+    );
+  });
+
+  it("saveVehiclePhoto mengunggah ke storage dan deleteVehiclePhotoIfOwned menghapusnya dengan aman", async () => {
+    const stored = new Map<string, { buffer: Buffer; contentType: string }>();
+    const supabaseUrl = "https://test-project.supabase.co";
+    const bucket = "vehicle-photos";
+
+    const mockStorage: VehiclePhotoStorage = {
+      supabaseUrl,
+      bucket,
+      async upload(objectPath, buffer, contentType) {
+        stored.set(objectPath, { buffer, contentType });
+        return {
+          publicUrl: `${supabaseUrl}/storage/v1/object/public/${bucket}/${objectPath}`,
+        };
+      },
+      async remove(objectPath) {
+        stored.delete(objectPath);
+      },
+    };
+
     const pngBytes = Buffer.from([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02,
     ]);
     const saved = await saveVehiclePhoto(
-      `data:image/png;base64,${pngBytes.toString("base64")}`
+      `data:image/png;base64,${pngBytes.toString("base64")}`,
+      mockStorage
     );
     assert.equal(saved.ok, true);
     if (!saved.ok) return;
 
-    assert.match(saved.foto_url, /^\/uploads\/vehicles\/[a-f0-9-]+\.png$/i);
-    const filename = path.posix.basename(saved.foto_url);
-    const diskPath = path.join(VEHICLE_UPLOADS_DIR, filename);
+    assert.match(
+      saved.foto_url,
+      /^https:\/\/test-project\.supabase\.co\/storage\/v1\/object\/public\/vehicle-photos\/[a-f0-9-]+\.png$/i
+    );
+    const objectPath = extractSupabaseStoragePath(
+      saved.foto_url,
+      supabaseUrl,
+      bucket
+    );
+    assert.ok(objectPath);
+    const uploaded = stored.get(objectPath);
+    assert.ok(uploaded);
+    assert.equal(uploaded.contentType, "image/png");
+    assert.deepEqual(uploaded.buffer, pngBytes);
 
-    const stat = await fs.stat(diskPath);
-    assert.equal(stat.isFile(), true);
-
-    // Path non-uploads tidak boleh error
-    await deleteLocalVehiclePhotoIfOwned("/hrv.webp");
+    // Path non-bucket tidak boleh menghapus item yang ada atau melempar error
+    await deleteVehiclePhotoIfOwned("/hrv.webp", mockStorage);
+    await deleteVehiclePhotoIfOwned(
+      "https://example.com/external-car.png",
+      mockStorage
+    );
+    assert.equal(stored.has(objectPath), true);
 
     // Hapus file hasil upload
-    await deleteLocalVehiclePhotoIfOwned(saved.foto_url);
-    await assert.rejects(() => fs.stat(diskPath), { code: "ENOENT" });
+    await deleteVehiclePhotoIfOwned(saved.foto_url, mockStorage);
+    assert.equal(stored.has(objectPath), false);
   });
 });
 

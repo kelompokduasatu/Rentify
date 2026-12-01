@@ -8,7 +8,7 @@ import {
   summarizeRatings,
 } from "../lib/vehicleHelpers";
 import {
-  deleteLocalVehiclePhotoIfOwned,
+  deleteVehiclePhotoIfOwned,
   isSafeVehiclePhotoUrl,
   saveVehiclePhoto,
 } from "../lib/vehicleMedia";
@@ -290,9 +290,11 @@ vehicleRoutes.post(
       }
 
       const hostHeader = req.get("host");
-      const fullUrl = hostHeader
-        ? `${req.protocol}://${hostHeader}${saved.foto_url}`
-        : saved.foto_url;
+      const fullUrl = /^https?:\/\//i.test(saved.foto_url)
+        ? saved.foto_url
+        : hostHeader
+          ? `${req.protocol}://${hostHeader}${saved.foto_url}`
+          : saved.foto_url;
 
       res.status(201).json({
         success: true,
@@ -587,7 +589,7 @@ vehicleRoutes.patch("/:id", requireVerifiedHost(), async (req, res) => {
   try {
     const existing = await prisma.vehicle.findUnique({
       where: { id: vehicleId },
-      select: { id: true, host_id: true },
+      select: { id: true, host_id: true, foto_url: true },
     });
 
     if (!existing) {
@@ -627,6 +629,14 @@ vehicleRoutes.patch("/:id", requireVerifiedHost(), async (req, res) => {
         },
       },
     });
+
+    if (
+      "foto_url" in dataToUpdate &&
+      typeof dataToUpdate.foto_url === "string" &&
+      dataToUpdate.foto_url !== existing.foto_url
+    ) {
+      await deleteVehiclePhotoIfOwned(existing.foto_url);
+    }
 
     res.status(200).json({
       success: true,
@@ -703,7 +713,7 @@ vehicleRoutes.delete("/:id", requireVerifiedHost(), async (req, res) => {
       where: { id: vehicleId },
     });
 
-    await deleteLocalVehiclePhotoIfOwned(existing.foto_url);
+    await deleteVehiclePhotoIfOwned(existing.foto_url);
 
     res.status(200).json({
       success: true,

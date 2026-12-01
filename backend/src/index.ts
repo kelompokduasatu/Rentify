@@ -4,7 +4,6 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import { ExpressAuth } from "@auth/express";
 import { authConfig } from "./lib/auth";
-import { UPLOADS_ROOT_DIR } from "./lib/vehicleMedia";
 import { requireRole } from "./middleware/requireRole";
 import { authRoutes } from "./routes/authRoutes";
 import { bookingRoutes } from "./routes/bookingRoutes";
@@ -28,7 +27,6 @@ app.use(
 app.use(express.json({ limit: "8mb" }));
 app.use(express.urlencoded({ extended: true, limit: "8mb" }));
 app.use(cookieParser());
-app.use("/uploads", express.static(UPLOADS_ROOT_DIR, { index: false, maxAge: "7d" }));
 
 app.get("/", (_req, res) => {
   res.json({

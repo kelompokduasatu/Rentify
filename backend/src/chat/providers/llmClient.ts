@@ -99,6 +99,9 @@ export async function chatCompletion(params: {
     temperature: CHAT_CONFIG.temperature,
     max_tokens: CHAT_CONFIG.maxCompletionTokens,
   };
+  if (CHAT_CONFIG.reasoningEffort && provider.name !== "openrouter") {
+    body.reasoning_effort = CHAT_CONFIG.reasoningEffort;
+  }
   if (tools && tools.length > 0) {
     body.tools = tools;
     body.tool_choice = toolChoice ?? "auto";

@@ -93,7 +93,14 @@ export const CHAT_CONFIG = {
   },
 
   temperature: 0.3,
-  maxCompletionTokens: 800,
+  // Model Gemini 3 dan gpt-oss menghitung token "berpikir" ke batas ini, jadi
+  // dibuat longgar supaya jawaban tidak terpotong kosong. Panjang jawaban
+  // dijaga lewat system prompt.
+  maxCompletionTokens: 4096,
+  /** Opsional: "low" | "medium" | "high"; kosong = tidak dikirim (default penyedia). */
+  get reasoningEffort() {
+    return process.env.LLM_REASONING_EFFORT?.trim() || undefined;
+  },
 
   /** Anggaran normal (Gemini). */
   normal: { historyMessages: 6, ragTopK: 4, maxToolRounds: 3 },

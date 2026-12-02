@@ -41,8 +41,10 @@ jobs:
       DIRECT_URL: "postgresql://ci:ci@127.0.0.1:5432/ci?schema=public"
 
     services:
+      # Image PostgreSQL 18 yang membawa ekstensi pgvector, dibutuhkan migrasi
+      # knowledge_chunks chatbot (CREATE EXTENSION vector).
       postgres:
-        image: postgres:18
+        image: pgvector/pgvector:pg18
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci

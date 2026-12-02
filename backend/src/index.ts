@@ -7,6 +7,7 @@ import { authConfig } from "./lib/auth";
 import { requireRole } from "./middleware/requireRole";
 import { authRoutes } from "./routes/authRoutes";
 import { bookingRoutes } from "./routes/bookingRoutes";
+import { chatRoutes } from "./routes/chatRoutes";
 import { paymentRoutes } from "./routes/paymentRoutes";
 import { reviewRoutes } from "./routes/reviewRoutes";
 import { userRoutes } from "./routes/userRoutes";
@@ -61,6 +62,9 @@ app.get("/", (_req, res) => {
       listReviews: "GET /api/reviews",
       hostPing: "GET /api/host/ping",
       guestPing: "GET /api/guest/ping",
+      chat: "POST /api/chat (SSE)",
+      chatSession: "GET /api/chat/sessions/:id",
+      chatFeedback: "POST /api/chat/feedback",
     },
   });
 });
@@ -72,6 +76,7 @@ app.get("/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/auth/*", ExpressAuth(authConfig));
 app.use("/api/vehicles", vehicleRoutes);
+app.use("/api/chat", chatRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/users", userRoutes);

@@ -1,15 +1,32 @@
 import crypto from "crypto";
 
+export const LIVENESS_CHALLENGES = [
+  "BLINK",
+  "SMILE",
+  "OPEN_MOUTH",
+  "TURN_LEFT",
+  "TURN_RIGHT",
+] as const;
+
+export type LivenessChallengeType = (typeof LIVENESS_CHALLENGES)[number];
+
 export interface LivenessStreamData {
   imageBase64?: string;
   sessionData?: unknown;
+}
+
+export interface LivenessSessionVerificationInput {
+  sessionId: string;
+  completedChallenges: LivenessChallengeType[];
+  durationMs: number;
+  confidence?: number;
 }
 
 export interface LivenessVerificationResult {
   valid: boolean;
   status: "VALID" | "INVALID";
   confidence: number;
-  provider: "DUMMY_PLACEHOLDER" | "AZURE_FACE_LIVENESS";
+  provider: "DUMMY_PLACEHOLDER" | "MEDIAPIPE_FACE_LANDMARKER";
   verifiedAt: string;
 }
 
@@ -20,11 +37,118 @@ export interface LivenessTokenPayload {
   nonce: string;
 }
 
+interface LivenessSessionRecord {
+  sessionId: string;
+  challenges: LivenessChallengeType[];
+  createdAt: number;
+  expiresAt: number;
+}
+
 const LIVENESS_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 menit
+const LIVENESS_SESSION_TTL_MS = 5 * 60 * 1000; // 5 menit
 const MOCK_DELAY_MS = 1000; // ~1 detik simulasi pemindaian biometrik
+
+const SECONDARY_CHALLENGES: LivenessChallengeType[] = [
+  "SMILE",
+  "OPEN_MOUTH",
+  "TURN_LEFT",
+  "TURN_RIGHT",
+];
+
+const activeSessions = new Map<string, LivenessSessionRecord>();
+
+function pruneExpiredSessions(now = Date.now()): void {
+  for (const [id, session] of activeSessions.entries()) {
+    if (now > session.expiresAt) {
+      activeSessions.delete(id);
+    }
+  }
+}
 
 function getSecret(): string {
   return process.env.AUTH_SECRET ?? "rentify-dev-fallback-liveness-secret";
+}
+
+/**
+ * Membuat sesi Active Face Liveness baru untuk MediaPipe Face Landmarker di browser.
+ * Setiap sesi memiliki 2 tantangan acak (BLINK + 1 gerakan wajah/kepala lain) dengan TTL 5 menit.
+ */
+export async function createLivenessSession(): Promise<{
+  sessionId: string;
+  challenges: LivenessChallengeType[];
+  expiresAt: string;
+}> {
+  const now = Date.now();
+  pruneExpiredSessions(now);
+
+  const secondary =
+    SECONDARY_CHALLENGES[
+      crypto.randomInt(0, SECONDARY_CHALLENGES.length)
+    ] ?? "SMILE";
+
+  const challenges: LivenessChallengeType[] =
+    crypto.randomInt(0, 2) === 0 ? ["BLINK", secondary] : [secondary, "BLINK"];
+
+  const sessionId = crypto.randomUUID();
+  const expiresAt = now + LIVENESS_SESSION_TTL_MS;
+
+  activeSessions.set(sessionId, {
+    sessionId,
+    challenges,
+    createdAt: now,
+    expiresAt,
+  });
+
+  return {
+    sessionId,
+    challenges,
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
+}
+
+/**
+ * Memverifikasi hasil Active Face Liveness dari MediaPipe (single-use per sessionId).
+ */
+export async function verifyFaceLivenessSession(
+  input: LivenessSessionVerificationInput
+): Promise<LivenessVerificationResult> {
+  const now = Date.now();
+  pruneExpiredSessions(now);
+
+  const session = activeSessions.get(input.sessionId);
+  if (!session) {
+    return {
+      valid: false,
+      status: "INVALID",
+      confidence: 0,
+      provider: "MEDIAPIPE_FACE_LANDMARKER",
+      verifiedAt: new Date(now).toISOString(),
+    };
+  }
+
+  // Single-use: hapus sesi segera agar tidak bisa di-replay.
+  activeSessions.delete(input.sessionId);
+
+  const isExpired = now > session.expiresAt;
+  const challengesMatch =
+    input.completedChallenges.length === session.challenges.length &&
+    input.completedChallenges.every(
+      (challenge, idx) => challenge === session.challenges[idx]
+    );
+  const durationValid =
+    input.durationMs >= 800 && input.durationMs <= LIVENESS_SESSION_TTL_MS;
+
+  const isValid = !isExpired && challengesMatch && durationValid;
+  const rawConfidence = input.confidence ?? (isValid ? 0.95 : 0);
+  const confidence = Math.min(1, Math.max(0, rawConfidence));
+
+  return {
+    valid: isValid,
+    status: isValid ? "VALID" : "INVALID",
+    confidence: isValid ? confidence : 0,
+    provider: "MEDIAPIPE_FACE_LANDMARKER",
+    verifiedAt: new Date(now).toISOString(),
+  };
 }
 
 /**

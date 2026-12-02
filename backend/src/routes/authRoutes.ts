@@ -4,8 +4,11 @@ import bcrypt from "bcrypt";
 import { z } from "zod";
 import { getAuthSession } from "../lib/auth";
 import {
+  LIVENESS_CHALLENGES,
+  createLivenessSession,
   createLivenessToken,
   verifyFaceLiveness,
+  verifyFaceLivenessSession,
   verifyLivenessToken,
 } from "../lib/liveness";
 import { prisma } from "../lib/prisma";
@@ -153,6 +156,86 @@ authRoutes.post("/verify-liveness-dummy", async (req, res) => {
     });
   } catch (error) {
     console.error("[POST /api/auth/verify-liveness-dummy]", error);
+    res.status(500).json({
+      success: false,
+      message: "Terjadi kesalahan pada server saat memverifikasi wajah.",
+    });
+  }
+});
+
+const verifyLivenessSessionSchema = z.object({
+  sessionId: z
+    .string({ required_error: "sessionId wajib diisi." })
+    .trim()
+    .min(1, "sessionId tidak boleh kosong."),
+  completedChallenges: z.array(z.enum(LIVENESS_CHALLENGES)).min(1),
+  durationMs: z.number().int().nonnegative(),
+  confidence: z.number().min(0).max(1).optional(),
+});
+
+/**
+ * POST /api/auth/liveness-session
+ * Membuat sesi Active Face Liveness baru dengan tantangan acak untuk MediaPipe di browser.
+ */
+authRoutes.post("/liveness-session", async (_req, res) => {
+  try {
+    const { sessionId, challenges, expiresAt } = await createLivenessSession();
+    res.status(200).json({
+      success: true,
+      sessionId,
+      challenges,
+      expiresAt,
+    });
+  } catch (error) {
+    console.error("[POST /api/auth/liveness-session]", error);
+    res.status(500).json({
+      success: false,
+      message: "Gagal membuat sesi verifikasi wajah.",
+    });
+  }
+});
+
+/**
+ * POST /api/auth/verify-liveness
+ * Memverifikasi hasil Active Face Liveness dari MediaPipe dan menerbitkan livenessToken.
+ */
+authRoutes.post("/verify-liveness", async (req, res) => {
+  const parsed = verifyLivenessSessionSchema.safeParse(req.body);
+
+  if (!parsed.success) {
+    res.status(400).json({
+      success: false,
+      message: "Payload verifikasi wajah tidak valid.",
+      errors: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  try {
+    const result = await verifyFaceLivenessSession(parsed.data);
+
+    if (!result.valid || result.status !== "VALID") {
+      res.status(422).json({
+        success: false,
+        status: "INVALID",
+        message: "Verifikasi keaslian wajah gagal. Silakan coba lagi.",
+        verification: result,
+      });
+      return;
+    }
+
+    const { token: livenessToken, expiresAt } = createLivenessToken();
+
+    res.status(200).json({
+      success: true,
+      status: result.status,
+      message: "Verifikasi keaslian wajah berhasil.",
+      livenessToken,
+      expiresAt,
+      verification: result,
+    });
+  } catch (error) {
+    console.error("[POST /api/auth/verify-liveness]", error);
     res.status(500).json({
       success: false,
       message: "Terjadi kesalahan pada server saat memverifikasi wajah.",

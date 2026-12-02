@@ -3,16 +3,30 @@
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import FaceLivenessStep, {
+  type LivenessChallengeType,
+  type LivenessCompletionPayload,
+} from "@/components/FaceLivenessStep";
 import Navbar from "@/components/Navbar";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { BACKEND_URL } from "@/lib/session";
+
+interface RegisterPayload {
+  name: string;
+  email: string;
+  phone?: string;
+  role: "HOST" | "GUEST";
+  password: string;
+}
 
 interface RegisterResponse {
   success?: boolean;
   message?: string;
   errors?: Record<string, string[]>;
   livenessToken?: string;
+  sessionId?: string;
+  challenges?: LivenessChallengeType[];
 }
 
 async function postRegistrationStep(path: string, payload: object): Promise<RegisterResponse> {
@@ -34,6 +48,11 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [registered, setRegistered] = useState(false);
+  const [pendingPayload, setPendingPayload] = useState<RegisterPayload | null>(null);
+  const [livenessSession, setLivenessSession] = useState<{
+    sessionId: string;
+    challenges: LivenessChallengeType[];
+  } | null>(null);
 
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,7 +63,7 @@ export default function RegisterPage() {
       setError("Konfirmasi kata sandi tidak cocok.");
       return;
     }
-    const payload = {
+    const payload: RegisterPayload = {
       name: String(form.get("name")).trim(),
       email: String(form.get("email")).trim().toLowerCase(),
       phone: String(form.get("phone")).trim() || undefined,
@@ -55,14 +74,40 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await postRegistrationStep("validate-register", payload);
-      const { livenessToken } = await postRegistrationStep("verify-liveness-dummy", {});
-      if (!livenessToken) throw new Error("Simulasi verifikasi gagal. Coba lagi.");
-      await postRegistrationStep("register", { ...payload, livenessToken });
-      setRegistered(true);
+      const { sessionId, challenges } = await postRegistrationStep("liveness-session", {});
+      if (!sessionId || !challenges?.length) {
+        throw new Error("Gagal membuat sesi verifikasi wajah.");
+      }
+      setPendingPayload(payload);
+      setLivenessSession({ sessionId, challenges });
     } catch (error) {
       setError(error instanceof TypeError
         ? "Layanan pendaftaran tidak dapat dihubungi. Coba lagi sebentar."
         : error instanceof Error ? error.message : "Pendaftaran gagal. Silakan coba lagi.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleLivenessComplete(livenessPayload: LivenessCompletionPayload) {
+    if (!pendingPayload) return;
+    setLoading(true);
+    setError("");
+    try {
+      const { livenessToken } = await postRegistrationStep(
+        "verify-liveness",
+        livenessPayload
+      );
+      if (!livenessToken) throw new Error("Verifikasi wajah gagal. Coba lagi.");
+      await postRegistrationStep("register", { ...pendingPayload, livenessToken });
+      setLivenessSession(null);
+      setPendingPayload(null);
+      setRegistered(true);
+    } catch (error) {
+      setLivenessSession(null);
+      setError(error instanceof TypeError
+        ? "Layanan pendaftaran tidak dapat dihubungi. Coba lagi sebentar."
+        : error instanceof Error ? error.message : "Verifikasi wajah gagal. Silakan coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -88,6 +133,26 @@ export default function RegisterPage() {
                   Masuk ke Rentify
                 </Link>
               </div>
+            ) : livenessSession ? (
+              <div className="mt-6 space-y-4">
+                <p className="text-sm text-[#465454]">
+                  Lakukan pemindaian wajah singkat untuk memverifikasi bahwa kamu adalah pengguna asli.
+                </p>
+                {error && <p role="alert" className="rounded-lg bg-[#FBEDEA] p-3 text-sm text-[#A33D36]">{error}</p>}
+                <FaceLivenessStep
+                  sessionId={livenessSession.sessionId}
+                  challenges={livenessSession.challenges}
+                  onComplete={handleLivenessComplete}
+                  onError={(msg) => {
+                    setLivenessSession(null);
+                    setError(msg);
+                  }}
+                  onCancel={() => {
+                    setLivenessSession(null);
+                    setError("");
+                  }}
+                />
+              </div>
             ) : (
               <>
                 <form onSubmit={handleRegister} className="mt-6 space-y-4" aria-busy={loading}>
@@ -111,7 +176,7 @@ export default function RegisterPage() {
                     </label>
                   </fieldset>
                   <p id="registration-verification" className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">
-                    Verifikasi akun pada versi ini masih simulasi. Kamera dan dokumen identitas tidak digunakan.
+                    Pendaftaran memerlukan verifikasi keaslian wajah singkat menggunakan kamera perangkat Anda.
                   </p>
                   <Button type="submit" className="w-full" isLoading={loading} aria-describedby="registration-verification">
                     Daftar

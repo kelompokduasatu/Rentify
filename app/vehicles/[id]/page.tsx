@@ -5,6 +5,7 @@ import VehicleBookingForm from "@/components/VehicleBookingForm";
 import Navbar from "@/components/Navbar";
 import CatalogRetry from "@/components/CatalogRetry";
 import VehiclePhoto from "@/components/VehiclePhoto";
+import UserAvatar from "@/components/UserAvatar";
 import { getVehicle, photoUrl, vehicleFilters, vehicleSpecs, type QueryParams } from "@/lib/vehicle-catalog";
 
 const panel = "rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6";
@@ -71,7 +72,44 @@ export default async function VehiclePage({ params, searchParams }: {
                   {vehicle.deskripsi?.trim() || "Pemilik belum menambahkan deskripsi."}
                 </p>
                 <h3 className="mt-5 font-semibold">Pemilik kendaraan</h3>
-                <p className="mt-1 text-sm text-[#465454]">{vehicle.host.name || "Nama pemilik belum tersedia"}</p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EBEEEA] bg-[#F7F6F2] p-4">
+                  <div className="flex items-center gap-3">
+                    <UserAvatar
+                      src={vehicle.host.image}
+                      name={vehicle.host.name}
+                      sizeClass="size-12 text-base"
+                    />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/users/${vehicle.host.id ?? vehicle.host_id}`}
+                          className="font-semibold text-[#172525] hover:text-[#0F5B5B] hover:underline"
+                        >
+                          {vehicle.host.name || "Nama pemilik belum tersedia"}
+                        </Link>
+                        {vehicle.host.verificationStatus === "VERIFIED" && (
+                          <span className="rounded-full bg-[#EBF4EE] px-2.5 py-0.5 text-xs font-semibold text-[#2D624C]">
+                            Terverifikasi
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#465454]">
+                        {vehicle.host.averageRating != null
+                          ? `★ ${vehicle.host.averageRating.toLocaleString("id-ID")} (${vehicle.host.reviewCount ?? 0} ulasan)`
+                          : "Belum ada ulasan"}
+                        {typeof vehicle.host.totalVehicles === "number"
+                          ? ` · ${vehicle.host.totalVehicles} kendaraan tersedia`
+                          : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    href={`/users/${vehicle.host.id ?? vehicle.host_id}`}
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-[#0F5B5B] hover:underline"
+                  >
+                    Lihat profil pemilik →
+                  </Link>
+                </div>
               </section>
               <section className={`${panel} lg:col-span-2`}>
                 <h2 className="text-xl font-semibold">Ulasan penyewa ({vehicle.reviewCount})</h2>
@@ -82,7 +120,19 @@ export default async function VehiclePage({ params, searchParams }: {
                   <ul className="mt-3 divide-y divide-[#EBEEEA]">
                     {vehicle.reviews.map((review) => (
                       <li key={review.id} className="py-3">
-                        <p className="text-sm font-semibold">{review.reviewer.name || "Penyewa"} · {review.rating}/5</p>
+                        <p className="text-sm font-semibold">
+                          {review.reviewer.id ? (
+                            <Link
+                              href={`/users/${review.reviewer.id}`}
+                              className="text-[#172525] hover:text-[#0F5B5B] hover:underline"
+                            >
+                              {review.reviewer.name || "Penyewa"}
+                            </Link>
+                          ) : (
+                            review.reviewer.name || "Penyewa"
+                          )}{" "}
+                          · {review.rating}/5
+                        </p>
                         <p className="mt-1 text-xs text-[#465454]">{date.format(new Date(review.createdAt))}</p>
                         <p className="mt-2 break-words text-sm text-[#465454]">{review.testimoni}</p>
                       </li>

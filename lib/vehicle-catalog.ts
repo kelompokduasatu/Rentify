@@ -18,16 +18,31 @@ export interface Vehicle {
   status_ketersediaan: string;
   averageRating: number | null;
   reviewCount: number;
-  host: { name: string | null; verificationStatus: string };
+  host: {
+    id?: string;
+    name: string | null;
+    image?: string | null;
+    verificationStatus: string;
+  };
 }
 
 export interface VehicleDetails extends Vehicle {
+  host: {
+    id?: string;
+    name: string | null;
+    image?: string | null;
+    verificationStatus: string;
+    createdAt?: string;
+    totalVehicles?: number;
+    averageRating?: number | null;
+    reviewCount?: number;
+  };
   reviews: {
     id: number;
     rating: number;
     testimoni: string;
     createdAt: string;
-    reviewer: { name: string | null };
+    reviewer: { id?: string; name: string | null; image?: string | null };
   }[];
   bookedDates: { tanggal_mulai: string; tanggal_selesai: string }[];
 }
@@ -76,7 +91,7 @@ export function photoUrl(value: string) {
   return vehiclePhotoUrl(value);
 }
 
-export function vehicleSpecs(vehicle: Vehicle) {
+export function vehicleSpecs(vehicle: Pick<Vehicle, "transmisi" | "kategori" | "kapasitas">) {
   const transmission = vehicle.transmisi === "AUTOMATIC" ? "Otomatis" : "Manual";
   const category = vehicle.kategori === "MOTOR" ? "Motor" : "Mobil";
   return `${category} · ${transmission} · ${vehicle.kapasitas} kursi`;

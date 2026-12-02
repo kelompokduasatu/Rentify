@@ -49,6 +49,9 @@ next-env.d.ts
 /backend/dist
 /backend/uploads
 
+# hasil npm run eval chatbot
+/backend/eval/out
+
 # markdown
 ARSITEKTUR.md
 BE.md

@@ -121,6 +121,21 @@ export async function retrieveKnowledge(
   return fused.map((id) => byId.get(id)).filter((r): r is RetrievedChunk => Boolean(r));
 }
 
+/**
+ * Diagnosis retrieval untuk `npm run eval`: cosine terbaik dan jumlah hasil
+ * full-text, dipakai untuk menetapkan ambang RAG_MIN_COSINE dari golden set.
+ */
+export async function debugRetrieval(query: string) {
+  const [vec, fts] = await Promise.all([vectorSearch(query), fullTextSearch(query)]);
+  const top = vec[0];
+  let topSource: string | null = null;
+  if (top) {
+    const row = await prisma.knowledgeChunk.findUnique({ where: { id: top.id }, select: { source: true } });
+    topSource = row?.source ?? null;
+  }
+  return { bestCosine: top?.sim ?? null, bestCosineSource: topSource, fullTextHits: fts.length };
+}
+
 let versionCache: { value: string; at: number } | null = null;
 
 /** Versi basis pengetahuan (hash gabungan), bagian dari kunci cache FAQ. */

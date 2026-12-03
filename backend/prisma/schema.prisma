@@ -45,9 +45,12 @@ model User {
   sessions Session[]
 
   // Relasi sesuai ERD
-  vehicles         Vehicle[]         // USERS ||--o{ VEHICLES : mendaftarkan (sebagai Host)
-  bookingsAsGuest  Booking[]         // USERS ||--o{ BOOKINGS : menyewa (sebagai Guest)
-  reviewsGiven     Review[]          // USERS ||--o{ REVIEWS : memberikan / menerima
+  vehicles        Vehicle[] // USERS ||--o{ VEHICLES : mendaftarkan (sebagai Host)
+  bookingsAsGuest Booking[] // USERS ||--o{ BOOKINGS : menyewa (sebagai Guest)
+  reviewsGiven    Review[] // USERS ||--o{ REVIEWS : memberikan / menerima
+
+  // Chatbot asisten sewa (docs/chatbot)
+  chatSessions ChatSession[]
 
   // createdAt sengaja TANPA @updatedAt supaya nilainya tidak ikut berubah saat update
   createdAt DateTime @default(now())
@@ -124,8 +127,9 @@ model Vehicle {
   deskripsi           String?          @db.Text
   status_ketersediaan String           @default("AVAILABLE")
 
-  host     User      @relation(fields: [host_id], references: [id], onDelete: Cascade)
-  bookings Booking[]
+  host      User              @relation(fields: [host_id], references: [id], onDelete: Cascade)
+  bookings  Booking[]
+  embedding VehicleEmbedding?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -154,8 +158,8 @@ model Booking {
 }
 
 model Payment {
-  id                Int      @id @default(autoincrement())
-  booking_id        Int      @unique
+  id                Int    @id @default(autoincrement())
+  booking_id        Int    @unique
   jumlah_bayar      Int
   status_pembayaran String
 
@@ -168,7 +172,7 @@ model Payment {
 }
 
 model ConditionReport {
-  id           Int      @id @default(autoincrement())
+  id           Int    @id @default(autoincrement())
   booking_id   Int
   tipe_laporan String
   foto_url     String
@@ -186,7 +190,7 @@ model ConditionReport {
 }
 
 model Review {
-  id          Int      @id @default(autoincrement())
+  id          Int    @id @default(autoincrement())
   booking_id  Int
   reviewer_id String
   rating      Int
@@ -199,4 +203,90 @@ model Review {
   updatedAt DateTime @updatedAt
 
   @@map("reviews")
+}
+
+// ==========================================
+// CHATBOT ASISTEN SEWA (docs/chatbot/design-chatbot.md)
+// ==========================================
+
+enum ChatRole {
+  USER
+  ASSISTANT
+  TOOL
+}
+
+model ChatSession {
+  id            String        @id @default(cuid())
+  userId        String? // null = pengunjung anonim
+  anonTokenHash String?       @unique // hash token cookie httpOnly untuk sesi anonim
+  user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages      ChatMessage[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([userId])
+  @@map("chat_sessions")
+}
+
+model ChatMessage {
+  id          String        @id @default(cuid())
+  sessionId   String
+  session     ChatSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role        ChatRole
+  content     String        @db.Text
+  toolName    String?
+  toolPayload Json?
+  provider    String? // gemini | groq | openrouter | cache
+  model       String?
+  latencyMs   Int?
+  tokensIn    Int?
+  tokensOut   Int?
+  feedback    ChatFeedback?
+  createdAt   DateTime      @default(now())
+
+  @@index([sessionId, createdAt])
+  @@map("chat_messages")
+}
+
+model ChatFeedback {
+  id        String      @id @default(cuid())
+  messageId String      @unique
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  rating    Int // -1 atau 1
+  comment   String?
+  createdAt DateTime    @default(now())
+
+  @@map("chat_feedback")
+}
+
+// Kolom `embedding` dan `tsv` dideklarasikan Unsupported supaya
+// `prisma migrate dev` berikutnya tidak menghapusnya. Keduanya diisi dan
+// dibaca lewat $executeRaw/$queryRaw (lihat src/chat/rag/).
+model KnowledgeChunk {
+  id             String                      @id @default(cuid())
+  source         String // path berkas knowledge/*.md
+  title          String
+  heading        String
+  chunkIndex     Int
+  content        String                      @db.Text
+  contentHash    String
+  embeddingModel String // ganti model = embed ulang semua
+  embedding      Unsupported("vector(768)")?
+  tsv            Unsupported("tsvector")? // diisi skrip ingest
+  createdAt      DateTime                    @default(now())
+  updatedAt      DateTime                    @updatedAt
+
+  @@unique([source, heading, chunkIndex])
+  @@map("knowledge_chunks")
+}
+
+model VehicleEmbedding {
+  vehicle_id     Int                         @id
+  vehicle        Vehicle                     @relation(fields: [vehicle_id], references: [id], onDelete: Cascade)
+  contentHash    String
+  embeddingModel String
+  embedding      Unsupported("vector(768)")?
+  updatedAt      DateTime                    @updatedAt
+
+  @@map("vehicle_embeddings")
 }

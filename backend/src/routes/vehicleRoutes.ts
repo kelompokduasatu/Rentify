@@ -1,12 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import {
-  formatDateOnlyUtc,
-  getStartOfTodayUtc,
-  parseVehicleId,
-  summarizeRatings,
-} from "../lib/vehicleHelpers";
+import { parseVehicleId, summarizeRatings } from "../lib/vehicleHelpers";
+import { getVehicleDetail } from "../lib/vehicleDetail";
+import { getVehicleRatingsMap } from "../lib/vehicleRatings";
 import {
   deleteVehiclePhotoIfOwned,
   isSafeVehiclePhotoUrl,
@@ -18,6 +15,7 @@ import {
   parseVehicleListQuery,
   sortEnrichedVehiclesByRating,
 } from "../lib/vehicleQuery";
+import { refreshVehicleEmbeddingInBackground } from "../chat/rag/vehicleEmbeddings";
 import { requireVerifiedHost } from "../middleware/requireRole";
 import type { AuthSession } from "../types/auth";
 
@@ -101,45 +99,6 @@ export const uploadPhotoSchema = z.object({
     .trim()
     .min(1, "Data gambar wajib diisi."),
 });
-
-/**
- * Mengambil ringkasan rating (averageRating & reviewCount) dari ulasan Guest
- * untuk sekumpulan ID kendaraan dalam satu query.
- */
-async function getVehicleRatingsMap(vehicleIds: number[]) {
-  const ratingsByVehicle = new Map<number, number[]>();
-  if (vehicleIds.length === 0) {
-    return ratingsByVehicle;
-  }
-
-  const reviews = await prisma.review.findMany({
-    where: {
-      booking: {
-        vehicle_id: { in: vehicleIds },
-      },
-    },
-    select: {
-      rating: true,
-      reviewer_id: true,
-      booking: {
-        select: {
-          vehicle_id: true,
-          guest_id: true,
-        },
-      },
-    },
-  });
-
-  for (const r of reviews) {
-    // Hanya hitung ulasan yang diberikan oleh Guest terhadap transaksi sewa
-    if (r.reviewer_id !== r.booking.guest_id) continue;
-    const list = ratingsByVehicle.get(r.booking.vehicle_id) ?? [];
-    list.push(r.rating);
-    ratingsByVehicle.set(r.booking.vehicle_id, list);
-  }
-
-  return ratingsByVehicle;
-}
 
 /**
  * GET /api/vehicles
@@ -368,6 +327,9 @@ vehicleRoutes.post("/", requireVerifiedHost(), async (req, res) => {
       },
     });
 
+    // Embedding untuk skor semantik chatbot: tanpa ditunggu, tanpa menggagalkan.
+    refreshVehicleEmbeddingInBackground(vehicle.id);
+
     res.status(201).json({
       success: true,
       message: "Kendaraan berhasil diunggah dan siap disewakan.",
@@ -398,20 +360,7 @@ vehicleRoutes.get("/:id", async (req, res) => {
   }
 
   try {
-    const vehicle = await prisma.vehicle.findUnique({
-      where: { id: vehicleId },
-      include: {
-        host: {
-          select: {
-            id: true,
-            name: true,
-            image: true,
-            verificationStatus: true,
-            createdAt: true,
-          },
-        },
-      },
-    });
+    const vehicle = await getVehicleDetail(vehicleId);
 
     if (!vehicle) {
       res.status(404).json({
@@ -421,123 +370,9 @@ vehicleRoutes.get("/:id", async (req, res) => {
       return;
     }
 
-    const [rawVehicleReviews, totalVehicles, rawHostReviews, rawBookings] =
-      await Promise.all([
-        prisma.review.findMany({
-          where: {
-            booking: {
-              vehicle_id: vehicleId,
-            },
-          },
-          orderBy: {
-            createdAt: "desc",
-          },
-          select: {
-            id: true,
-            rating: true,
-            testimoni: true,
-            createdAt: true,
-            reviewer_id: true,
-            reviewer: {
-              select: {
-                id: true,
-                name: true,
-                image: true,
-              },
-            },
-            booking: {
-              select: {
-                guest_id: true,
-              },
-            },
-          },
-        }),
-        prisma.vehicle.count({
-          where: {
-            host_id: vehicle.host_id,
-            status_ketersediaan: "AVAILABLE",
-          },
-        }),
-        prisma.review.findMany({
-          where: {
-            booking: {
-              vehicle: {
-                host_id: vehicle.host_id,
-              },
-            },
-          },
-          select: {
-            rating: true,
-            reviewer_id: true,
-            booking: {
-              select: {
-                guest_id: true,
-              },
-            },
-          },
-        }),
-        prisma.booking.findMany({
-          where: {
-            vehicle_id: vehicleId,
-            status_booking: {
-              in: [...ACTIVE_BOOKING_STATUSES],
-            },
-            tanggal_selesai: {
-              gte: getStartOfTodayUtc(),
-            },
-          },
-          select: {
-            tanggal_mulai: true,
-            tanggal_selesai: true,
-            status_booking: true,
-          },
-          orderBy: {
-            tanggal_mulai: "asc",
-          },
-        }),
-      ]);
-
-    const guestVehicleReviews = rawVehicleReviews
-      .filter((r) => r.reviewer_id === r.booking.guest_id)
-      .map((r) => ({
-        id: r.id,
-        rating: r.rating,
-        testimoni: r.testimoni,
-        createdAt: r.createdAt,
-        reviewer: r.reviewer,
-      }));
-
-    const vehicleStats = summarizeRatings(
-      guestVehicleReviews.map((r) => r.rating)
-    );
-
-    const hostStats = summarizeRatings(
-      rawHostReviews
-        .filter((r) => r.reviewer_id === r.booking.guest_id)
-        .map((r) => r.rating)
-    );
-
-    const bookedDates = rawBookings.map((b) => ({
-      tanggal_mulai: formatDateOnlyUtc(b.tanggal_mulai),
-      tanggal_selesai: formatDateOnlyUtc(b.tanggal_selesai),
-      status_booking: b.status_booking,
-    }));
-
     res.status(200).json({
       success: true,
-      vehicle: {
-        ...vehicle,
-        averageRating: vehicleStats.averageRating,
-        reviewCount: vehicleStats.reviewCount,
-        host: {
-          ...vehicle.host,
-          totalVehicles,
-          averageRating: hostStats.averageRating,
-          reviewCount: hostStats.reviewCount,
-        },
-        reviews: guestVehicleReviews,
-        bookedDates,
-      },
+      vehicle,
     });
   } catch (error) {
     console.error("[GET /api/vehicles/:id]", error);
@@ -637,6 +472,8 @@ vehicleRoutes.patch("/:id", requireVerifiedHost(), async (req, res) => {
     ) {
       await deleteVehiclePhotoIfOwned(existing.foto_url);
     }
+
+    refreshVehicleEmbeddingInBackground(updated.id);
 
     res.status(200).json({
       success: true,

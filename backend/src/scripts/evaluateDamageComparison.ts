@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod/v4";
 import { damageComparisonSchema, type DamageComparison } from "../lib/damageComparison";
+import { damageComparisonPrompt } from "../lib/damageComparisonPrompt";
 
 const casesSchema = z.array(z.object({
   id: z.string().min(1),
@@ -100,17 +101,12 @@ async function main(args: string[]) {
   }
 
   const docs = resolve(__dirname, "../../../docs/damage-comparison");
-  const [caseFile, promptFile] = await Promise.all([
-    readFile(resolve(docs, "cases.json"), "utf8"),
-    readFile(resolve(docs, "prompt.md"), "utf8"),
-  ]);
+  const caseFile = await readFile(resolve(docs, "cases.json"), "utf8");
   const cases = casesSchema.parse(JSON.parse(caseFile));
-  const prompt = promptFile.split(/^## Prompt sistem\r?$/m)[1]?.split(/^## Contoh respons\r?$/m)[0]?.trim();
-  if (!prompt) throw new Error("Bagian prompt sistem tidak ditemukan.");
 
   const results: Awaited<ReturnType<typeof evaluateCase>>[] = [];
   for (const sample of cases) {
-    results.push(await evaluateCase(sample, prompt, timeoutMs, compare));
+    results.push(await evaluateCase(sample, damageComparisonPrompt, timeoutMs, compare));
   }
   const passed = results.filter((result) => result.passed).length;
   console.log(JSON.stringify({

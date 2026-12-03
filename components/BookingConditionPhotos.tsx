@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import BookingDamageComparison from "@/components/BookingDamageComparison";
 import {
   bookingErrorMessage,
   conditionPhotoSrc,
@@ -10,7 +11,7 @@ import {
   type BookingStatus,
   type ConditionAngle,
   type ConditionPhase,
-  type ConditionPhoto as SavedPhoto,
+  type ConditionPhotoList,
 } from "@/lib/bookings";
 
 const photoTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -127,37 +128,47 @@ function ConditionPhoto({ label, editable, savedSrc, save }: {
   );
 }
 
-export default function BookingConditionPhotos({ bookingId, status }: { bookingId: number; status: BookingStatus }) {
+export default function BookingConditionPhotos({ bookingId, status, allowComparison = false }: {
+  bookingId: number;
+  status: BookingStatus;
+  allowComparison?: boolean;
+}) {
   const titleId = useId();
-  const [photos, setPhotos] = useState<SavedPhoto[]>();
+  const [photoList, setPhotoList] = useState<ConditionPhotoList>();
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const isCheckIn = status === "CONFIRMED";
   const isCheckOut = status === "ONGOING";
-  const visible = isCheckIn || isCheckOut || status === "COMPLETED";
+  const isCompleted = status === "COMPLETED";
+  const visible = isCheckIn || isCheckOut || isCompleted;
 
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
     listConditionPhotos(bookingId, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setPhotos(result); })
+      .then((result) => { if (!controller.signal.aborted) setPhotoList(result); })
       .catch((error) => {
         if (!controller.signal.aborted) {
           setLoadError(bookingErrorMessage(error, "Foto kondisi belum bisa dimuat."));
         }
       });
     return () => controller.abort();
-  }, [bookingId, visible, attempt]);
+  }, [bookingId, visible, isCompleted, attempt]);
 
   async function save(phase: ConditionPhase, angle: ConditionAngle, imageBase64: string) {
     const updated = await saveConditionPhoto(bookingId, phase, angle, imageBase64);
-    setPhotos((current) => [
-      ...(current ?? []).filter((photo) => photo.tipe_laporan !== phase || photo.angle !== angle),
-      updated,
-    ]);
+    setPhotoList((current) => ({
+      ...current,
+      photos: [...(current?.photos ?? []).filter((photo) => photo.tipe_laporan !== phase || photo.angle !== angle), updated],
+    }));
   }
 
   if (!visible) return null;
+  const photos = photoList?.photos;
+  const canCompare = allowComparison && isCompleted && photoList?.comparisonAvailable;
+  const pairedAngles = canCompare ? angles.filter(([angle]) => phases.every(([phase]) =>
+    photos?.some((photo) => photo.angle === angle && photo.tipe_laporan === phase),
+  )) : [];
 
   return (
     <section aria-labelledby={titleId} className="mt-5 rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6">
@@ -170,6 +181,11 @@ export default function BookingConditionPhotos({ bookingId, status }: { bookingI
             : "Bandingkan foto kendaraan saat serah terima dan pengembalian."}
         {(isCheckIn || isCheckOut) && " Format JPG, PNG, atau WebP, maksimal 5 MB per foto."}
       </p>
+      {canCompare && <p className="mt-2 text-sm text-[#465454]">
+        {pairedAngles.length
+          ? "Analisis mengirim dua foto pada sudut yang dipilih ke Gemini. Periksa hasilnya bersama foto asli."
+          : "Analisis tersedia setelah kedua foto pada satu sudut tersimpan."}
+      </p>}
       {loadError && (
         <div className="mt-3">
           <p role="alert" className="text-sm text-[#A33D36]">{loadError}</p>
@@ -204,6 +220,9 @@ export default function BookingConditionPhotos({ bookingId, status }: { bookingI
                     );
                   })}
                 </div>
+                {pairedAngles.some(([pairedAngle]) => pairedAngle === angle) && (
+                  <BookingDamageComparison bookingId={bookingId} angle={angle} angleLabel={angleLabel} />
+                )}
               </div>
             ))}
           </div>

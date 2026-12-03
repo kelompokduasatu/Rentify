@@ -282,7 +282,7 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
                 </section>
               )}
             </div>
-            <BookingConditionPhotos key={state.booking.id} bookingId={state.booking.id} status={state.booking.status_booking} />
+            <BookingConditionPhotos key={state.booking.id} bookingId={state.booking.id} status={state.booking.status_booking} allowComparison />
           </>
         )}
       </main>

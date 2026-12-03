@@ -3,6 +3,31 @@ import { BACKEND_URL } from "./session";
 export type BookingStatus = "PENDING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | "CANCELLED";
 export type BookingStatusUpdate = "ONGOING" | "COMPLETED" | "CANCELLED";
 export type PaymentMethod = "VIRTUAL_ACCOUNT" | "E_WALLET" | "BANK_TRANSFER";
+export type ConditionPhase = "CHECK_IN" | "CHECK_OUT";
+export type ConditionAngle = "FRONT" | "REAR" | "LEFT" | "RIGHT" | "INTERIOR";
+
+export interface ConditionPhoto {
+  tipe_laporan: ConditionPhase;
+  angle: ConditionAngle;
+  updatedAt: string;
+}
+
+type DamageFinding = {
+  area: string;
+  type: "SCRATCH" | "DENT" | "CRACK" | "BROKEN_PART" | "OTHER";
+  evidence: string;
+};
+
+export type ConditionComparison = { angle: ConditionAngle; summary: string } & (
+  | { status: "POSSIBLE_NEW_DAMAGE"; findings: DamageFinding[] }
+  | { status: "NO_VISIBLE_CHANGE"; findings: [] }
+  | { status: "INSUFFICIENT_EVIDENCE"; findings: []; reason: "POOR_IMAGE_QUALITY" | "VIEW_MISMATCH" | "INSUFFICIENT_OVERLAP" | "AMBIGUOUS_CHANGE" }
+);
+
+export interface ConditionPhotoList {
+  photos: ConditionPhoto[];
+  comparisonAvailable?: boolean;
+}
 
 export interface Review {
   id: number;
@@ -52,7 +77,7 @@ async function bookingRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 
-function json(method: "POST" | "PATCH", body: object): RequestInit {
+function json(method: "POST" | "PATCH" | "PUT", body: object): RequestInit {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
@@ -64,6 +89,31 @@ export async function listBookings(signal?: AbortSignal, role: "guest" | "host" 
 export async function getBooking(id: number, signal?: AbortSignal) {
   const data = await bookingRequest<{ booking: Booking }>(`/api/bookings/${id}`, { signal });
   return data.booking;
+}
+
+export function listConditionPhotos(id: number, signal: AbortSignal) {
+  return bookingRequest<ConditionPhotoList>(
+    `/api/bookings/${id}/condition-photos`, { signal },
+  );
+}
+
+export async function compareConditionPhotos(id: number, angle: ConditionAngle, signal: AbortSignal) {
+  const data = await bookingRequest<{ comparison: ConditionComparison }>(
+    `/api/bookings/${id}/condition-photos/compare/${angle}`, { ...json("POST", {}), signal },
+  );
+  return data.comparison;
+}
+
+export async function saveConditionPhoto(id: number, phase: ConditionPhase, angle: ConditionAngle, imageBase64: string) {
+  const data = await bookingRequest<{ photo: ConditionPhoto }>(
+    `/api/bookings/${id}/condition-photos/${phase}/${angle}`, json("PUT", { imageBase64 }),
+  );
+  return data.photo;
+}
+
+export function conditionPhotoSrc(id: number, photo: ConditionPhoto) {
+  const query = new URLSearchParams({ updated: photo.updatedAt });
+  return `${BACKEND_URL}/api/bookings/${id}/condition-photos/${photo.tipe_laporan}/${photo.angle}?${query}`;
 }
 
 export async function createBooking(vehicleId: number, start: string, end: string) {

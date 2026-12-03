@@ -92,4 +92,5 @@ jobs:
         run: |
           AUTH_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('base64')")"
           export AUTH_SECRET
+          export RENTIFY_TEST_DATABASE_URL="$DATABASE_URL"
           node --test dist/__tests__/*.test.js

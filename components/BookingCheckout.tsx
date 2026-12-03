@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import BookingConditionPhotos from "@/components/BookingConditionPhotos";
 import BookingReview from "@/components/BookingReview";
 import { Button } from "@/components/ui/Button";
 import { readSession } from "@/lib/session";
@@ -191,6 +192,7 @@ export default function BookingCheckout({ id }: { id: number }) {
           </section>
         )}
       </div>
+      {owner && <BookingConditionPhotos key={booking.id} status={booking.status_booking} />}
     </>
   );
 }

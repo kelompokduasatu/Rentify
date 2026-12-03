@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import Navbar from "@/components/Navbar";
+import BookingConditionPhotos from "@/components/BookingConditionPhotos";
 import BookingReview from "@/components/BookingReview";
 import { Button } from "@/components/ui/Button";
 import { BookingError, bookingErrorMessage, bookingLabels, getBooking, listBookings, loginHref, updateBookingStatus, type Booking, type BookingStatus, type BookingStatusUpdate } from "@/lib/bookings";
@@ -281,6 +282,7 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
                 </section>
               )}
             </div>
+            <BookingConditionPhotos key={state.booking.id} status={state.booking.status_booking} />
           </>
         )}
       </main>

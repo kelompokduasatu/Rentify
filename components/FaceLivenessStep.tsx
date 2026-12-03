@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 
 export type LivenessChallengeType =
@@ -54,10 +54,8 @@ export default function FaceLivenessStep({
   onCancel,
 }: FaceLivenessStepProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const onCompleteRef = useRef(onComplete);
-  const onErrorRef = useRef(onError);
-  onCompleteRef.current = onComplete;
-  onErrorRef.current = onError;
+  const completeChallenge = useEffectEvent(onComplete);
+  const reportError = useEffectEvent(onError);
 
   const [currentStep, setCurrentStep] = useState(0);
   const [statusText, setStatusText] = useState("Memuat model deteksi wajah...");
@@ -89,14 +87,14 @@ export default function FaceLivenessStep({
 
     async function init() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        onErrorRef.current(
+        reportError(
           "Browser ini tidak mendukung akses kamera untuk verifikasi wajah."
         );
         return;
       }
 
       if (challenges.length === 0) {
-        onErrorRef.current("Daftar tantangan verifikasi wajah kosong.");
+        reportError("Daftar tantangan verifikasi wajah kosong.");
         return;
       }
 
@@ -177,7 +175,7 @@ export default function FaceLivenessStep({
               challengeConfidences.length;
             const durationMs = Math.max(800, Date.now() - startedAt);
             cleanupMedia();
-            void onCompleteRef.current({
+            void completeChallenge({
               sessionId,
               completedChallenges: challenges,
               durationMs,
@@ -305,13 +303,13 @@ export default function FaceLivenessStep({
             err.name === "NotAllowedError" ||
             err.name === "PermissionDeniedError"
           ) {
-            onErrorRef.current(
+            reportError(
               "Izin kamera ditolak. Aktifkan akses kamera di browser lalu coba lagi."
             );
             return;
           }
           if (err.name === "NotFoundError") {
-            onErrorRef.current(
+            reportError(
               "Kamera tidak ditemukan pada perangkat Anda."
             );
             return;
@@ -319,7 +317,7 @@ export default function FaceLivenessStep({
         }
 
         console.error("[FaceLivenessStep]", err);
-        onErrorRef.current(
+        reportError(
           "Gagal memulai verifikasi wajah. Pastikan kamera tersedia dan koneksi internet stabil."
         );
       }

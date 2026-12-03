@@ -12,6 +12,23 @@ export interface ConditionPhoto {
   updatedAt: string;
 }
 
+type DamageFinding = {
+  area: string;
+  type: "SCRATCH" | "DENT" | "CRACK" | "BROKEN_PART" | "OTHER";
+  evidence: string;
+};
+
+export type ConditionComparison = { angle: ConditionAngle; summary: string } & (
+  | { status: "POSSIBLE_NEW_DAMAGE"; findings: DamageFinding[] }
+  | { status: "NO_VISIBLE_CHANGE"; findings: [] }
+  | { status: "INSUFFICIENT_EVIDENCE"; findings: []; reason: "POOR_IMAGE_QUALITY" | "VIEW_MISMATCH" | "INSUFFICIENT_OVERLAP" | "AMBIGUOUS_CHANGE" }
+);
+
+export interface ConditionPhotoList {
+  photos: ConditionPhoto[];
+  comparisonAvailable?: boolean;
+}
+
 export interface Review {
   id: number;
   rating: number;
@@ -74,11 +91,17 @@ export async function getBooking(id: number, signal?: AbortSignal) {
   return data.booking;
 }
 
-export async function listConditionPhotos(id: number, signal: AbortSignal) {
-  const data = await bookingRequest<{ photos: ConditionPhoto[] }>(
+export function listConditionPhotos(id: number, signal: AbortSignal) {
+  return bookingRequest<ConditionPhotoList>(
     `/api/bookings/${id}/condition-photos`, { signal },
   );
-  return data.photos;
+}
+
+export async function compareConditionPhotos(id: number, angle: ConditionAngle, signal: AbortSignal) {
+  const data = await bookingRequest<{ comparison: ConditionComparison }>(
+    `/api/bookings/${id}/condition-photos/compare/${angle}`, { ...json("POST", {}), signal },
+  );
+  return data.comparison;
 }
 
 export async function saveConditionPhoto(id: number, phase: ConditionPhase, angle: ConditionAngle, imageBase64: string) {

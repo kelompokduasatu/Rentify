@@ -18,8 +18,10 @@ import {
 } from "../lib/vehicleHelpers";
 import { requireAuth } from "../middleware/requireRole";
 import type { AuthSession } from "../types/auth";
+import { conditionPhotoRoutes } from "./conditionPhotoRoutes";
 
 export const bookingRoutes = Router();
+bookingRoutes.use("/:id/condition-photos", conditionPhotoRoutes);
 
 export const createBookingSchema = z.object({
   vehicle_id: z.coerce

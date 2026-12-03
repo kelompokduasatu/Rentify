@@ -6,10 +6,11 @@ import Navbar from "@/components/Navbar";
 import BookingConditionPhotos from "@/components/BookingConditionPhotos";
 import BookingReview from "@/components/BookingReview";
 import { Button } from "@/components/ui/Button";
-import { BookingError, bookingErrorMessage, bookingLabels, getBooking, listBookings, loginHref, updateBookingStatus, type Booking, type BookingStatus, type BookingStatusUpdate } from "@/lib/bookings";
+import { BookingError, bookingErrorMessage, bookingLabels, conditionPhotoAngles, getBooking, listBookings, loginHref, updateBookingStatus, type Booking, type BookingStatus, type BookingStatusUpdate } from "@/lib/bookings";
 import { actionsForHost, hostActions, hostDashboardHref } from "@/lib/host-bookings";
 import { rentalDate, rupiah } from "@/lib/format";
 import { canManageFleet, readSession } from "@/lib/session";
+import { useBookingConditionPhotos } from "@/lib/use-booking-condition-photos";
 
 type HostState =
   | { kind: "loading" | "login" | "forbidden" }
@@ -114,6 +115,15 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
   const [busy, setBusy] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const changing = useRef(false);
+  const detail = state.kind === "detail" ? state.booking : undefined;
+  const condition = useBookingConditionPhotos(detail?.id, detail?.status_booking);
+  const photoStage = detail?.status_booking === "CONFIRMED" ? "CHECK_IN"
+    : detail?.status_booking === "ONGOING" ? "CHECK_OUT" : undefined;
+  const photoStageLabel = photoStage === "CHECK_IN" ? "serah terima" : "pengembalian";
+  const photoCount = condition.photoList?.photos.filter((photo) => photo.tipe_laporan === photoStage).length;
+  const confirmingPhotoStage = selected === "ONGOING" || selected === "COMPLETED";
+  const checkingPhotos = photoCount === undefined && !condition.loadError;
+  const photosIncomplete = photoCount !== undefined && photoCount < conditionPhotoAngles.length;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -156,7 +166,8 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
   }
 
   async function changeStatus() {
-    if (state.kind !== "detail" || !selected || changing.current || needsRefresh) return;
+    if (state.kind !== "detail" || !selected || changing.current || needsRefresh || condition.saving ||
+        (confirmingPhotoStage && checkingPhotos)) return;
     const { booking, hostId } = state;
     changing.current = true;
     setBusy(true);
@@ -254,6 +265,12 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
               ) : (
                 <section className={panel}>
                   <h2 className="text-xl font-bold">Kelola pesanan</h2>
+                  {photoStage && <p role="status" className="mt-2 text-sm text-[#465454]">
+                    {condition.saving ? `Menyimpan foto ${photoStageLabel}…`
+                      : photoCount !== undefined ? `${photoCount} dari ${conditionPhotoAngles.length} foto ${photoStageLabel} tersimpan.`
+                        : condition.loadError ? `Jumlah foto ${photoStageLabel} belum bisa diperiksa.`
+                          : `Memuat jumlah foto ${photoStageLabel}…`}
+                  </p>}
                   {notice && <p role="status" className="mt-3 rounded-lg bg-[#EBF4EE] p-3 text-sm text-[#2D624C]">{notice}</p>}
                   {error && <p role="alert" className="mt-3 rounded-lg bg-[#FBEDEA] p-3 text-sm text-[#A33D36]">{error}</p>}
                   {needsRefresh ? <Button type="button" size="small" className="mt-4" onClick={retry}>Muat ulang status</Button>
@@ -263,8 +280,26 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
                         {selected === "CANCELLED" && state.booking.payment?.status_pembayaran === "PAID" && (
                           <p className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">Pembayaran simulasi tetap tercatat setelah pesanan dibatalkan.</p>
                         )}
+                        {confirmingPhotoStage && (photosIncomplete || condition.loadError) && (
+                          <p className="rounded-lg bg-[#FCF2DF] p-3 text-sm text-[#80521B]">
+                            {condition.loadError ? "Daftar foto gagal dimuat. " : "Foto tahap ini belum lengkap. "}
+                            Setelah status berubah, foto {photoStageLabel} terkunci.
+                          </p>
+                        )}
                         <div className="flex flex-wrap gap-2">
-                          <Button type="button" size="small" onClick={() => void changeStatus()} isLoading={busy}>Konfirmasi</Button>
+                          {confirmingPhotoStage && photosIncomplete && !busy && (
+                            <a href="#foto-kondisi" className={primaryLink}>Lengkapi foto</a>
+                          )}
+                          {confirmingPhotoStage && condition.loadError && (
+                            <Button type="button" size="small" disabled={busy} onClick={condition.retry}>Muat ulang foto</Button>
+                          )}
+                          <Button type="button" size="small" onClick={() => void changeStatus()} isLoading={busy}
+                            disabled={condition.saving || (confirmingPhotoStage && checkingPhotos)}
+                            variant={confirmingPhotoStage && (photosIncomplete || condition.loadError) ? "secondary" : "primary"}>
+                            {!confirmingPhotoStage ? "Konfirmasi"
+                              : condition.loadError ? "Lanjutkan tanpa memeriksa foto"
+                                : photosIncomplete ? "Lanjutkan tanpa foto lengkap" : "Konfirmasi"}
+                          </Button>
                           <Button type="button" size="small" variant="ghost" disabled={busy} onClick={() => setSelected(undefined)}>Kembali</Button>
                         </div>
                       </div>
@@ -282,7 +317,7 @@ export default function HostBookings({ id, filter }: { id?: number; filter?: Boo
                 </section>
               )}
             </div>
-            <BookingConditionPhotos key={state.booking.id} bookingId={state.booking.id} status={state.booking.status_booking} allowComparison />
+            <BookingConditionPhotos key={state.booking.id} bookingId={state.booking.id} status={state.booking.status_booking} condition={condition} allowComparison readOnly={busy} />
           </>
         )}
       </main>

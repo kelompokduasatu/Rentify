@@ -4,7 +4,8 @@ export type BookingStatus = "PENDING" | "CONFIRMED" | "ONGOING" | "COMPLETED" | 
 export type BookingStatusUpdate = "ONGOING" | "COMPLETED" | "CANCELLED";
 export type PaymentMethod = "VIRTUAL_ACCOUNT" | "E_WALLET" | "BANK_TRANSFER";
 export type ConditionPhase = "CHECK_IN" | "CHECK_OUT";
-export type ConditionAngle = "FRONT" | "REAR" | "LEFT" | "RIGHT" | "INTERIOR";
+export const conditionPhotoAngles = ["FRONT", "REAR", "LEFT", "RIGHT", "INTERIOR"] as const;
+export type ConditionAngle = (typeof conditionPhotoAngles)[number];
 
 export interface ConditionPhoto {
   tipe_laporan: ConditionPhase;

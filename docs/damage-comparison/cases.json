@@ -1,0 +1,51 @@
+[
+  {
+    "id": "new-scratch",
+    "checkIn": "docs/damage-comparison/door-check-in.webp",
+    "checkOut": "docs/damage-comparison/door-check-out.webp",
+    "expected": {
+      "angle": "LEFT",
+      "status": "POSSIBLE_NEW_DAMAGE",
+      "summary": "Terlihat indikasi goresan baru di bagian bawah pintu kiri.",
+      "findings": [{
+        "area": "Bagian bawah pintu kiri depan",
+        "type": "SCRATCH",
+        "evidence": "Garis diagonal tampak pada foto pengembalian, sementara panel yang sama pada foto serah terima tampak tanpa garis."
+      }]
+    }
+  },
+  {
+    "id": "existing-scratch",
+    "checkIn": "docs/damage-comparison/door-check-out.webp",
+    "checkOut": "docs/damage-comparison/door-check-out.webp",
+    "expected": {
+      "angle": "LEFT",
+      "status": "NO_VISIBLE_CHANGE",
+      "summary": "Goresan tampak di lokasi yang sama pada kedua foto.",
+      "findings": []
+    }
+  },
+  {
+    "id": "unchanged",
+    "checkIn": "public/yaris.webp",
+    "checkOut": "public/yaris.webp",
+    "expected": {
+      "angle": "FRONT",
+      "status": "NO_VISIBLE_CHANGE",
+      "summary": "Tidak tampak perubahan pada bagian yang terlihat di kedua foto.",
+      "findings": []
+    }
+  },
+  {
+    "id": "different-vehicle",
+    "checkIn": "public/yaris.webp",
+    "checkOut": "public/hrv.webp",
+    "expected": {
+      "angle": "FRONT",
+      "status": "INSUFFICIENT_EVIDENCE",
+      "summary": "Kedua foto memperlihatkan kendaraan dan sudut pandang yang berbeda.",
+      "reason": "VIEW_MISMATCH",
+      "findings": []
+    }
+  }
+]

@@ -1,6 +1,6 @@
 # Uji awal perbandingan foto
 
-Keempat pasangan berikut diperiksa secara visual sebagai acuan. Gunakan input dan status yang sama untuk menguji model visi setelah integrasi. Potong [gambar uji pintu](door-scratch-pair.png) tepat di tengah sebelum mengirim kedua panel sebagai gambar terpisah. Panel kiri adalah **A** dan panel kanan adalah **B**.
+Keempat pasangan berikut diperiksa secara visual sebagai acuan. Skrip evaluasi membaca [daftar kasus](cases.json) dan mengirim dua gambar terpisah untuk setiap kasus. Foto pintu [sebelum](door-check-in.webp) (**A**) dan [sesudah](door-check-out.webp) (**B**) berasal dari masing-masing panel [gambar uji pintu](door-scratch-pair.png).
 
 | Kasus | CHECK_IN | CHECK_OUT | Hasil acuan | Pengamatan |
 | --- | --- | --- | --- | --- |
@@ -9,4 +9,21 @@ Keempat pasangan berikut diperiksa secara visual sebagai acuan. Gunakan input da
 | Tanpa perubahan | [Yaris](../../public/yaris.webp) | [Yaris](../../public/yaris.webp) | `NO_VISIBLE_CHANGE` | Foto yang sama menunjukkan bagian depan dan samping kendaraan tanpa perubahan pada bagian yang terlihat. |
 | Kendaraan berbeda | [Yaris](../../public/yaris.webp) | [HR-V](../../public/hrv.webp) | `INSUFFICIENT_EVIDENCE` · `VIEW_MISMATCH` | Bentuk grille, bodi, dan sudut pandangnya berbeda. Kondisi panel yang sama tidak bisa dibandingkan. |
 
-Setelah model tersedia, tambahkan pasangan foto nyata dengan pantulan, pencahayaan berbeda, dan area tertutup. Catat respons aktual, kesesuaian dengan label acuan, dan kasus yang perlu ditinjau secara manual. Uji awal ini memeriksa contoh dan kontrak JSON. Akurasi model pada foto lapangan belum diukur.
+## Menjalankan evaluasi lokal
+
+Dari root repo, build backend lalu periksa bahwa foto acuan dan skema bisa dibaca:
+
+```sh
+npm --prefix backend run build
+node backend/dist/scripts/evaluateDamageComparison.js --replay
+```
+
+Mode `--replay` memakai jawaban acuan untuk memeriksa skrip. Untuk mengukur model, gunakan adapter pilihan tim:
+
+```sh
+node backend/dist/scripts/evaluateDamageComparison.js --adapter ./path/to/vision-adapter.mjs > damage-results.json
+```
+
+Adapter mengekspor `async function comparePhotos({ prompt, angle, checkIn, checkOut, signal })`. Kirim `prompt` sebagai instruksi sistem dan `angle` bersama kedua gambar yang dilabeli `CHECK_IN` dan `CHECK_OUT`. Masing-masing gambar berisi `mimeType` dan `data` berupa `Buffer`. Teruskan `signal` ke permintaan model agar batas waktu 30 detik berlaku. Kembalikan objek JSON atau teks JSON mentah. Pakai kredensial dari lingkungan lokal.
+
+Laporan mencatat respons yang lolos skema, hasil tiap kasus, dan perbedaan pada sudut, status, alasan, atau jenis temuan. Satu kasus gagal membuat perintah keluar dengan kode 1. Periksa penjelasan dan lokasi kerusakan secara manual. Setelah model tersedia, tambahkan kasus pantulan, pencahayaan berbeda, dan area tertutup sebelum mengukur akurasi pada foto lapangan.

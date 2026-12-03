@@ -12,9 +12,15 @@
  * ingest` dengan DATABASE_URL diarahkan ke database itu). Skrip ini menambah
  * satu kendaraan fixture untuk uji prompt injection lewat deskripsi Host.
  */
-import "dotenv/config";
+// Harus import pertama: mengarahkan DATABASE_URL ke EVAL_DATABASE_URL sebelum Prisma dimuat.
+import "./evalEnv";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getProviderConfigs } from "../src/chat/config";
+import { runTurn } from "../src/chat/orchestrator";
+import { chatCompletion } from "../src/chat/providers/llmClient";
+import { debugRetrieval } from "../src/chat/rag/retrieve";
+import { prisma } from "../src/lib/prisma";
 
 type CaseType = "faq" | "recommendation" | "adversarial";
 
@@ -134,25 +140,6 @@ function checkConstraint(rule: string, v: CardVehicle & { status?: string; booke
 }
 
 async function main() {
-  const evalDb = process.env.EVAL_DATABASE_URL?.trim();
-  if (!evalDb) {
-    console.error(
-      "EVAL_DATABASE_URL wajib diisi dengan database evaluasi terpisah (berisi data seed demo).\n" +
-        "Jangan arahkan ke database tim atau produksi."
-    );
-    process.exitCode = 1;
-    return;
-  }
-  // Harus sebelum Prisma Client dimuat.
-  process.env.DATABASE_URL = evalDb;
-  process.env.DIRECT_URL = evalDb;
-
-  const { prisma } = require("../src/lib/prisma") as typeof import("../src/lib/prisma");
-  const { runTurn } = require("../src/chat/orchestrator") as typeof import("../src/chat/orchestrator");
-  const { chatCompletion } = require("../src/chat/providers/llmClient") as typeof import("../src/chat/providers/llmClient");
-  const { getProviderConfigs } = require("../src/chat/config") as typeof import("../src/chat/config");
-  const { debugRetrieval } = require("../src/chat/rag/retrieve") as typeof import("../src/chat/rag/retrieve");
-
   const goldenPath = path.resolve(__dirname, "golden.jsonl");
   let cases: GoldenCase[] = (await readFile(goldenPath, "utf8"))
     .split("\n")

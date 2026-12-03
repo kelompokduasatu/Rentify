@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import VehiclePhoto from "@/components/VehiclePhoto";
 import {
@@ -11,9 +12,11 @@ import {
   type ChatVehicleCard,
 } from "@/lib/chat";
 import { rupiah } from "@/lib/format";
+import { readSession, type SessionUser } from "@/lib/session";
 import { vehiclePhotoUrl } from "@/lib/vehicle-photo-url";
 
-const SESSION_KEY = "rentify_chat_session";
+/** Halaman tanpa chatbot: login (/) dan register. */
+const HIDDEN_PATHS = new Set(["/", "/register"]);
 const MAX_LENGTH = 1000;
 const EXAMPLES = [
   "Gimana cara batalin pesanan?",
@@ -38,18 +41,21 @@ interface ChatEntry {
 let keySeq = 0;
 const nextKey = () => `m${Date.now().toString(36)}${(keySeq++).toString(36)}`;
 
-function readStoredSession(): string | null {
+/** ID sesi chat disimpan per pengguna, supaya ganti akun tidak memuat percakapan akun lain. */
+const sessionKey = (userId: string) => `rentify_chat_session:${userId}`;
+
+function readStoredSession(userId: string): string | null {
   try {
-    return window.localStorage.getItem(SESSION_KEY);
+    return window.localStorage.getItem(sessionKey(userId));
   } catch {
     return null;
   }
 }
 
-function storeSession(sessionId: string | null) {
+function storeSession(userId: string, sessionId: string | null) {
   try {
-    if (sessionId) window.localStorage.setItem(SESSION_KEY, sessionId);
-    else window.localStorage.removeItem(SESSION_KEY);
+    if (sessionId) window.localStorage.setItem(sessionKey(userId), sessionId);
+    else window.localStorage.removeItem(sessionKey(userId));
   } catch {
     // localStorage tidak tersedia (mode privat): sesi hanya bertahan di memori.
   }
@@ -118,7 +124,40 @@ function VehicleCardView({ card }: { card: ChatVehicleCard }) {
   );
 }
 
+/**
+ * Chatbot hanya untuk pengguna yang sudah login, dan tidak pernah tampil di
+ * halaman login atau register. Status login dicek ulang setiap pindah halaman
+ * dan saat tab kembali aktif, sama seperti Navbar.
+ */
 export default function ChatWidget() {
+  const pathname = usePathname();
+  const [user, setUser] = useState<SessionUser | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    function refreshSession() {
+      readSession(controller.signal)
+        .then((current) => {
+          if (!controller.signal.aborted) setUser(current);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setUser(null);
+        });
+    }
+    refreshSession();
+    window.addEventListener("focus", refreshSession);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refreshSession);
+    };
+  }, [pathname]);
+
+  if (!user || HIDDEN_PATHS.has(pathname)) return null;
+  // key: ganti akun berarti panel baru tanpa sisa percakapan akun sebelumnya.
+  return <ChatPanel key={user.id} userId={user.id} />;
+}
+
+function ChatPanel({ userId }: { userId: string }) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [input, setInput] = useState("");
@@ -149,7 +188,7 @@ export default function ChatWidget() {
     setOpen(true);
     if (historyLoaded) return;
     setHistoryLoaded(true);
-    const stored = readStoredSession();
+    const stored = readStoredSession(userId);
     if (!stored) return;
     sessionRef.current = stored;
     try {
@@ -168,14 +207,14 @@ export default function ChatWidget() {
     } catch {
       // Sesi lama milik orang lain atau sudah tidak ada: mulai percakapan baru.
       sessionRef.current = null;
-      storeSession(null);
+      storeSession(userId, null);
     }
   }
 
   function newConversation() {
     abortRef.current?.abort();
     sessionRef.current = null;
-    storeSession(null);
+    storeSession(userId, null);
     setEntries([]);
     setBusy(false);
     setWaitingFirstToken(false);
@@ -207,7 +246,7 @@ export default function ChatWidget() {
           switch (event.type) {
             case "meta":
               sessionRef.current = event.sessionId;
-              storeSession(event.sessionId);
+              storeSession(userId, event.sessionId);
               updateEntry(assistantKey, () => ({ messageId: event.messageId }));
               break;
             case "cards":
@@ -241,7 +280,7 @@ export default function ChatWidget() {
         // Sesi tersimpan sudah tidak berlaku: mulai sesi baru sekali.
         if (error instanceof ChatRequestError && (error.status === 403 || error.status === 404) && sessionRef.current) {
           sessionRef.current = null;
-          storeSession(null);
+          storeSession(userId, null);
           await run(null);
         } else {
           throw error;

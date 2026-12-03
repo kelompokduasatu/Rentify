@@ -6,7 +6,7 @@ import { orderProviders } from "../chat/config";
 import { breakerMsForStatus, rateLimitBreakerMs } from "../chat/providers/llmClient";
 import { msUntilNextProvider, resetRouterState, tripBreaker } from "../chat/providers/router";
 import { canAccessSession, maskPersonalData, RateLimiter } from "../chat/guardrails";
-import { formatHariIni, wibDate } from "../chat/prompt";
+import { buildSystemPrompt, formatHariIni, wibDate } from "../chat/prompt";
 import { sanitizeAssistantMessage } from "../chat/providers/llmClient";
 import { chunkMarkdown } from "../chat/rag/chunk";
 import { buildFullTextQuery, reciprocalRankFusion } from "../chat/rag/retrieve";
@@ -408,5 +408,28 @@ describe("pembersih jawaban LLM", () => {
     assert.equal(looksDegenerate(toPlainText(rusak)), true);
     assert.equal(looksDegenerate("Toyota Avanza cocok karena muat 7 orang dan masih di bawah budget."), false);
     assert.equal(looksDegenerate("Maaf, saya belum punya informasinya."), false);
+  });
+});
+
+describe("pembayaran simulasi", () => {
+  // Bug 3 Des 2026: chatbot menjawab uang akan ditagih, padahal pembayaran masih simulasi.
+  it("basis pengetahuan menyatakan pembayaran simulasi dan tidak ada penagihan", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const path = await import("node:path");
+    const dir = path.resolve(__dirname, "../../knowledge");
+    const pembayaran = chunkMarkdown("pembayaran.md", await readFile(path.join(dir, "pembayaran.md"), "utf8"));
+    const first = pembayaran[0];
+    assert.match(first.heading, /sungguhan/i);
+    assert.match(first.content, /simulasi/i);
+    assert.match(first.content, /Tidak ada uang yang ditagihkan/);
+    assert.match(first.content, /Jangan masukkan data pembayaran asli/);
+    const sewa = await readFile(path.join(dir, "sewa.md"), "utf8");
+    assert.match(sewa, /simulasi pembayaran/i);
+  });
+
+  it("system prompt melarang mengklaim pembayaran sungguhan", () => {
+    const prompt = buildSystemPrompt(NOW);
+    assert.match(prompt, /masih SIMULASI/);
+    assert.match(prompt, /tidak ada uang yang ditagihkan/);
   });
 });

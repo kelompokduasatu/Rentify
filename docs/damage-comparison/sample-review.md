@@ -24,6 +24,18 @@ Mode `--replay` memakai jawaban acuan untuk memeriksa skrip. Untuk mengukur mode
 node backend/dist/scripts/evaluateDamageComparison.js --adapter ./path/to/vision-adapter.mjs > damage-results.json
 ```
 
-Adapter mengekspor `async function comparePhotos({ prompt, angle, checkIn, checkOut, signal })`. Kirim `prompt` sebagai instruksi sistem dan `angle` bersama kedua gambar yang dilabeli `CHECK_IN` dan `CHECK_OUT`. Masing-masing gambar berisi `mimeType` dan `data` berupa `Buffer`. Teruskan `signal` ke permintaan model agar batas waktu 30 detik berlaku. Kembalikan objek JSON atau teks JSON mentah. Pakai kredensial dari lingkungan lokal.
+Adapter mengekspor `async function comparePhotos({ prompt, angle, checkIn, checkOut, signal })`. Kirim `prompt` sebagai instruksi sistem dan `angle` bersama kedua gambar yang dilabeli `CHECK_IN` dan `CHECK_OUT`. Masing-masing gambar berisi `mimeType` dan `data` berupa `Buffer`. Teruskan `signal` ke permintaan model. Batas waktunya 30 detik per pasangan dan dapat diubah lewat `DAMAGE_EVAL_TIMEOUT_MS`. Kembalikan objek JSON atau teks JSON mentah.
 
 Laporan mencatat respons yang lolos skema, hasil tiap kasus, dan perbedaan pada sudut, status, alasan, atau jenis temuan. Satu kasus gagal membuat perintah keluar dengan kode 1. Periksa penjelasan dan lokasi kerusakan secara manual. Setelah model tersedia, tambahkan kasus pantulan, pencahayaan berbeda, dan area tertutup sebelum mengukur akurasi pada foto lapangan.
+
+## Menjalankan dengan Ollama
+
+Gunakan model yang mendukung input gambar dan sudah terpasang di Ollama lokal. Isi nama dan tag lengkap model, lalu jalankan dari root repo:
+
+```powershell
+$env:DAMAGE_OLLAMA_MODEL = "<nama-model-visi-lokal:tag>"
+$env:DAMAGE_EVAL_TIMEOUT_MS = "180000"
+node backend/dist/scripts/evaluateDamageComparison.js --adapter ./backend/dist/scripts/damage-adapters/ollama.js > damage-results.json
+```
+
+Adapter memakai `http://127.0.0.1:11434` secara bawaan. `DAMAGE_OLLAMA_URL` dapat mengubah alamatnya ke port lokal lain. Catat nama dan tag model bersama laporan agar hasilnya bisa diulang. [Dokumentasi input gambar Ollama](https://docs.ollama.com/capabilities/vision)

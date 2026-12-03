@@ -13,7 +13,7 @@ const casesSchema = z.array(z.object({
 
 type EvaluationCase = z.infer<typeof casesSchema>[number];
 type ImageInput = { mimeType: "image/webp"; data: Buffer };
-type ComparePhotos = (input: {
+export type ComparePhotos = (input: {
   prompt: string;
   angle: DamageComparison["angle"];
   checkIn: ImageInput;
@@ -57,7 +57,7 @@ function evaluateResponse(raw: unknown, expected: DamageComparison) {
   return { passed: errors.length === 0, errors, actual };
 }
 
-async function evaluateCase(sample: EvaluationCase, prompt: string, compare?: ComparePhotos) {
+async function evaluateCase(sample: EvaluationCase, prompt: string, timeoutMs: number, compare?: ComparePhotos) {
   const repo = resolve(__dirname, "../../..");
   const [checkIn, checkOut] = await Promise.all([
     readFile(resolve(repo, sample.checkIn)),
@@ -72,7 +72,7 @@ async function evaluateCase(sample: EvaluationCase, prompt: string, compare?: Co
         angle: expected.angle,
         checkIn: { mimeType: "image/webp", data: checkIn },
         checkOut: { mimeType: "image/webp", data: checkOut },
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
       return { id: sample.id, expected, passed: false, errors: ["Adapter gagal menghasilkan respons."] };
@@ -94,6 +94,10 @@ async function main(args: string[]) {
     }
     compare = adapter.comparePhotos;
   }
+  const timeoutMs = Number(process.env.DAMAGE_EVAL_TIMEOUT_MS ?? 30_000);
+  if (!replay && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647)) {
+    throw new Error("DAMAGE_EVAL_TIMEOUT_MS harus berupa durasi milidetik yang valid.");
+  }
 
   const docs = resolve(__dirname, "../../../docs/damage-comparison");
   const [caseFile, promptFile] = await Promise.all([
@@ -106,7 +110,7 @@ async function main(args: string[]) {
 
   const results: Awaited<ReturnType<typeof evaluateCase>>[] = [];
   for (const sample of cases) {
-    results.push(await evaluateCase(sample, prompt, compare));
+    results.push(await evaluateCase(sample, prompt, timeoutMs, compare));
   }
   const passed = results.filter((result) => result.passed).length;
   console.log(JSON.stringify({

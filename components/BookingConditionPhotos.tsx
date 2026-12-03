@@ -5,21 +5,19 @@ import { Button } from "@/components/ui/Button";
 import BookingDamageComparison from "@/components/BookingDamageComparison";
 import {
   bookingErrorMessage,
+  conditionPhotoAngles,
   conditionPhotoSrc,
-  listConditionPhotos,
-  saveConditionPhoto,
   type BookingStatus,
   type ConditionAngle,
   type ConditionPhase,
-  type ConditionPhotoList,
 } from "@/lib/bookings";
+import type { useBookingConditionPhotos } from "@/lib/use-booking-condition-photos";
 
 const photoTypes = ["image/jpeg", "image/png", "image/webp"];
 const maxPhotoBytes = 5 * 1024 * 1024;
-const angles = [
-  ["FRONT", "Depan"], ["REAR", "Belakang"], ["LEFT", "Sisi kiri"],
-  ["RIGHT", "Sisi kanan"], ["INTERIOR", "Interior"],
-] as const satisfies readonly (readonly [ConditionAngle, string])[];
+const angleLabels: Record<ConditionAngle, string> = {
+  FRONT: "Depan", REAR: "Belakang", LEFT: "Sisi kiri", RIGHT: "Sisi kanan", INTERIOR: "Interior",
+};
 const phases = [
   ["CHECK_IN", "serah terima"], ["CHECK_OUT", "pengembalian"],
 ] as const satisfies readonly (readonly [ConditionPhase, string])[];
@@ -28,7 +26,7 @@ function ConditionPhoto({ label, editable, savedSrc, save }: {
   label: string;
   editable: boolean;
   savedSrc?: string;
-  save: (imageBase64: string) => Promise<void>;
+  save: (file: File) => Promise<void>;
 }) {
   const id = useId();
   const [photo, setPhoto] = useState<{ file: File; url: string }>();
@@ -60,13 +58,7 @@ function ConditionPhoto({ label, editable, savedSrc, save }: {
     setSaving(true);
     setError("");
     try {
-      const imageBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Foto tidak bisa dibaca."));
-        reader.readAsDataURL(photo.file);
-      });
-      await save(imageBase64);
+      await save(photo.file);
       setPhoto(undefined);
     } catch (error) {
       setError(bookingErrorMessage(error, "Foto belum bisa disimpan. Coba lagi."));
@@ -128,50 +120,27 @@ function ConditionPhoto({ label, editable, savedSrc, save }: {
   );
 }
 
-export default function BookingConditionPhotos({ bookingId, status, allowComparison = false }: {
+export default function BookingConditionPhotos({ bookingId, status, condition, allowComparison = false, readOnly = false }: {
   bookingId: number;
   status: BookingStatus;
+  condition: ReturnType<typeof useBookingConditionPhotos>;
   allowComparison?: boolean;
+  readOnly?: boolean;
 }) {
   const titleId = useId();
-  const [photoList, setPhotoList] = useState<ConditionPhotoList>();
-  const [loadError, setLoadError] = useState("");
-  const [attempt, setAttempt] = useState(0);
   const isCheckIn = status === "CONFIRMED";
   const isCheckOut = status === "ONGOING";
   const isCompleted = status === "COMPLETED";
-  const visible = isCheckIn || isCheckOut || isCompleted;
-
-  useEffect(() => {
-    if (!visible) return;
-    const controller = new AbortController();
-    listConditionPhotos(bookingId, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setPhotoList(result); })
-      .catch((error) => {
-        if (!controller.signal.aborted) {
-          setLoadError(bookingErrorMessage(error, "Foto kondisi belum bisa dimuat."));
-        }
-      });
-    return () => controller.abort();
-  }, [bookingId, visible, isCompleted, attempt]);
-
-  async function save(phase: ConditionPhase, angle: ConditionAngle, imageBase64: string) {
-    const updated = await saveConditionPhoto(bookingId, phase, angle, imageBase64);
-    setPhotoList((current) => ({
-      ...current,
-      photos: [...(current?.photos ?? []).filter((photo) => photo.tipe_laporan !== phase || photo.angle !== angle), updated],
-    }));
-  }
-
+  const { visible, photoList, loadError, retry, save } = condition;
   if (!visible) return null;
   const photos = photoList?.photos;
   const canCompare = allowComparison && isCompleted && photoList?.comparisonAvailable;
-  const pairedAngles = canCompare ? angles.filter(([angle]) => phases.every(([phase]) =>
+  const pairedAngles = canCompare ? conditionPhotoAngles.filter((angle) => phases.every(([phase]) =>
     photos?.some((photo) => photo.angle === angle && photo.tipe_laporan === phase),
   )) : [];
 
   return (
-    <section aria-labelledby={titleId} className="mt-5 rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6">
+    <section id="foto-kondisi" tabIndex={-1} aria-labelledby={titleId} className="mt-5 scroll-mt-24 rounded-2xl border border-[#EBEEEA] bg-white p-5 shadow-sm sm:p-6">
       <h2 id={titleId} className="text-xl font-bold">Foto kondisi kendaraan</h2>
       <p className="mt-2 text-sm text-[#465454]">
         {isCheckIn
@@ -189,10 +158,7 @@ export default function BookingConditionPhotos({ bookingId, status, allowCompari
       {loadError && (
         <div className="mt-3">
           <p role="alert" className="text-sm text-[#A33D36]">{loadError}</p>
-          <Button type="button" variant="outline" size="small" className="mt-2" onClick={() => {
-            setLoadError("");
-            setAttempt((value) => value + 1);
-          }}>Coba lagi</Button>
+          <Button type="button" variant="outline" size="small" className="mt-2" onClick={retry}>Coba lagi</Button>
         </div>
       )}
       {!photos && !loadError && <p role="status" className="mt-3 text-sm">Memuat foto kondisi…</p>}
@@ -203,25 +169,25 @@ export default function BookingConditionPhotos({ bookingId, status, allowCompari
             <p>Pengembalian (check-out)</p>
           </div>
           <div className="mt-3 space-y-4">
-            {angles.map(([angle, angleLabel]) => (
+            {conditionPhotoAngles.map((angle) => (
               <div key={angle}>
-                <h3 className="mb-2 text-sm font-semibold">{angleLabel}</h3>
+                <h3 className="mb-2 text-sm font-semibold">{angleLabels[angle]}</h3>
                 <div className="grid grid-cols-2 gap-3">
                   {phases.map(([phase, phaseLabel]) => {
                     const photo = photos.find((item) => item.tipe_laporan === phase && item.angle === angle);
                     return (
                       <ConditionPhoto
                         key={phase}
-                        label={`${angleLabel.toLowerCase()} saat ${phaseLabel}`}
-                        editable={phase === "CHECK_IN" ? isCheckIn : isCheckOut}
+                        label={`${angleLabels[angle].toLowerCase()} saat ${phaseLabel}`}
+                        editable={!readOnly && (phase === "CHECK_IN" ? isCheckIn : isCheckOut)}
                         savedSrc={photo ? conditionPhotoSrc(bookingId, photo) : undefined}
-                        save={(imageBase64) => save(phase, angle, imageBase64)}
+                        save={(file) => save(phase, angle, file)}
                       />
                     );
                   })}
                 </div>
-                {pairedAngles.some(([pairedAngle]) => pairedAngle === angle) && (
-                  <BookingDamageComparison bookingId={bookingId} angle={angle} angleLabel={angleLabel} />
+                {pairedAngles.includes(angle) && (
+                  <BookingDamageComparison bookingId={bookingId} angle={angle} angleLabel={angleLabels[angle]} />
                 )}
               </div>
             ))}

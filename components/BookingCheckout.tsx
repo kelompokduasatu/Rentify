@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { readSession } from "@/lib/session";
 import { BookingError, bookingErrorMessage, bookingLabels, cancelBooking, getBooking, loginHref, simulatePayment, type Booking, type PaymentMethod } from "@/lib/bookings";
 import { rentalDate, rupiah } from "@/lib/format";
+import { useBookingConditionPhotos } from "@/lib/use-booking-condition-photos";
 
 type LoadState =
   | { kind: "loading" }
@@ -25,6 +26,8 @@ export default function BookingCheckout({ id }: { id: number }) {
   const [cancelling, setCancelling] = useState(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const pendingAction = useRef(false);
+  const ownBooking = state.kind === "ready" && state.booking.guest_id === state.userId ? state.booking : undefined;
+  const condition = useBookingConditionPhotos(ownBooking?.id, ownBooking?.status_booking);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -192,7 +195,7 @@ export default function BookingCheckout({ id }: { id: number }) {
           </section>
         )}
       </div>
-      {owner && <BookingConditionPhotos key={booking.id} bookingId={booking.id} status={booking.status_booking} />}
+      {owner && <BookingConditionPhotos key={booking.id} bookingId={booking.id} status={booking.status_booking} condition={condition} />}
     </>
   );
 }

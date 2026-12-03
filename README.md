@@ -3,6 +3,7 @@
 Easy P2P Ride Sharing: platform sewa kendaraan antar pengguna. Pemilik kendaraan yang sedang tidak dipakai (Host) bisa menyewakannya kepada pengguna lain yang membutuhkan (Guest).
 
 Link deployment: [Rentify](https://rentify.rakanroom.my.id)
+
 Halaman proyek dan laporan progres: [kelompokduasatu.github.io/Rentify](https://kelompokduasatu.github.io/Rentify/)
 
 ## Tim

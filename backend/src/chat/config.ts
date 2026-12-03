@@ -67,8 +67,10 @@ export function getProviderConfigs(): ProviderConfig[] {
 }
 
 function buildProviderConfigs(): ProviderConfig[] {
-  const light = envString("LLM_MODEL_LIGHT", "gemini-3.1-flash-lite");
-  const rec = envString("LLM_MODEL_REC", "gemini-3.5-flash");
+  // 3 Des 2026: hanya gemini-3.5-flash-lite yang stabil (3/3 lolos, ±1-2 detik);
+  // gemini-3.1-flash-lite, 3.5/3.6/3.7/3.8-flash dan flash-latest membalas 503.
+  const light = envString("LLM_MODEL_LIGHT", "gemini-3.5-flash-lite");
+  const rec = envString("LLM_MODEL_REC", "gemini-3.5-flash-lite");
   const groq = envString("LLM_MODEL_GROQ", "openai/gpt-oss-120b");
   const openrouter = process.env.LLM_MODEL_OPENROUTER?.trim() ?? "";
 
@@ -132,7 +134,11 @@ export const CHAT_CONFIG = {
     return envInt("CHAT_DAILY_LIMIT", 1500);
   },
 
-  temperature: 0.3,
+  /** 0 = paling konsisten mengikuti aturan prompt (uji demo 3 Des 2026). */
+  get temperature() {
+    const raw = Number(process.env.LLM_TEMPERATURE);
+    return Number.isFinite(raw) && raw >= 0 && raw <= 2 && process.env.LLM_TEMPERATURE?.trim() ? raw : 0;
+  },
   // Model Gemini 3 dan gpt-oss menghitung token "berpikir" ke batas ini, jadi
   // dibuat longgar supaya jawaban tidak terpotong kosong. Panjang jawaban
   // dijaga lewat system prompt.

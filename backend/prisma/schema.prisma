@@ -172,12 +172,16 @@ model ConditionReport {
   booking_id   Int
   tipe_laporan String
   foto_url     String
+  angle        String?
+  content_type String?
+  photo        Bytes?
 
   booking Booking @relation(fields: [booking_id], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([booking_id, tipe_laporan, angle])
   @@map("condition_reports")
 }
 

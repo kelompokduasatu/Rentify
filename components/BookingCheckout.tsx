@@ -192,7 +192,7 @@ export default function BookingCheckout({ id }: { id: number }) {
           </section>
         )}
       </div>
-      {owner && <BookingConditionPhotos key={booking.id} status={booking.status_booking} />}
+      {owner && <BookingConditionPhotos key={booking.id} bookingId={booking.id} status={booking.status_booking} />}
     </>
   );
 }

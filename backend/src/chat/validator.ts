@@ -69,3 +69,32 @@ export function stripUnsupportedAmounts(text: string, allowed: ReadonlySet<numbe
   const result = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return result ? `${result}\n\n${SAFE_NOTE}` : SAFE_NOTE;
 }
+
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/**
+ * Membersihkan jawaban LLM menjadi teks biasa untuk widget: buang karakter
+ * tak terlihat, huruf tebal/miring markdown, judul, dan baris pemisah tabel.
+ */
+export function toPlainText(text: string): string {
+  return text
+    .replace(ZERO_WIDTH, "")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, "$1$2")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*\|?\s*:?-{3,}.*$/gm, "")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Jawaban rusak: terlalu sedikit huruf, atau berisi keluhan model sendiri
+ * ("Oops", "Sorry…"). gpt-oss kadang mengeluarkan teks seperti ini.
+ */
+export function looksDegenerate(text: string): boolean {
+  const letters = (text.match(/\p{L}/gu) ?? []).length;
+  if (letters < 15) return true;
+  if (letters / Math.max(1, text.length) < 0.5) return true;
+  return /\b(oops|sorry…)/i.test(text) && letters < 80;
+}

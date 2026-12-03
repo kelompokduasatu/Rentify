@@ -3,13 +3,20 @@ import { buildSystemPrompt } from "./prompt";
 import { chatCompletion, LlmError, type LlmCallResult } from "./providers/llmClient";
 import {
   getAvailableProviders,
+  msUntilNextProvider,
   pickModel,
   recordModelCall,
   tripBreaker,
 } from "./providers/router";
 import { executeTool, isVehicleTool, TOOL_SCHEMAS } from "./tools";
 import { TurnContext, type LlmMessage, type VehicleCard } from "./types";
-import { extractRupiahAmounts, findUnsupportedAmounts, stripUnsupportedAmounts } from "./validator";
+import {
+  extractRupiahAmounts,
+  findUnsupportedAmounts,
+  looksDegenerate,
+  stripUnsupportedAmounts,
+  toPlainText,
+} from "./validator";
 
 export interface TurnInput {
   /** Pesan pengguna yang sudah dimasking. */
@@ -109,7 +116,11 @@ async function runWithProvider(
     rounds++;
   }
 
-  let text = lastText || (ctx.cards.length > 0 ? FALLBACK_WITH_CARDS : FALLBACK_EMPTY);
+  let text = toPlainText(lastText);
+  if (!text || looksDegenerate(text)) {
+    if (text) console.warn("[chat] Jawaban LLM rusak, diganti teks cadangan.");
+    text = ctx.cards.length > 0 ? FALLBACK_WITH_CARDS : FALLBACK_EMPTY;
+  }
 
   // Validator keluaran: nominal Rupiah harus berasal dari data tool giliran ini.
   for (const card of ctx.cards) ctx.allowedAmounts.add(card.harga_per_hari);
@@ -135,25 +146,48 @@ async function runWithProvider(
   };
 }
 
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? new Error("aborted"));
+      },
+      { once: true }
+    );
+  });
+}
+
 /**
- * Menjalankan satu giliran. Bila penyedia gagal (429, 5xx, timeout, dsb.),
- * giliran diulang dari awal ke penyedia berikutnya dengan anggaran token yang
- * lebih ketat. Penyedia yang gagal dilewati selama 60 detik.
+ * Menjalankan satu giliran. Bila penyedia gagal, giliran diulang dari awal ke
+ * penyedia berikutnya (anggaran token lebih ketat untuk penyedia cadangan).
+ * Penyedia yang gagal dilewati sementara: selama retry-after untuk 429/503,
+ * 30 detik untuk timeout/5xx lain, 60 detik untuk key ditolak. Bila semua
+ * penyedia sedang dilewati, tunggu yang paling cepat pulih (maks 20 detik)
+ * alih-alih langsung gagal.
  */
 export async function runTurn(input: TurnInput): Promise<TurnResult> {
-  const providers = getAvailableProviders();
-  if (providers.length === 0) {
-    throw new OrchestratorError("LLM_UNAVAILABLE", "Tidak ada penyedia LLM yang tersedia.");
-  }
+  const deadline = Date.now() + CHAT_CONFIG.maxWaitForProviderMs;
+  const maxAttempts = 5;
 
-  for (const provider of providers) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const provider = getAvailableProviders()[0];
+    if (!provider) {
+      const wait = msUntilNextProvider();
+      if (wait === null || Date.now() + wait > deadline) break;
+      await sleep(wait + 50, input.signal);
+      continue;
+    }
+
     try {
       return await runWithProvider(provider, input);
     } catch (error) {
       if (input.signal?.aborted) throw error;
       if (error instanceof LlmError) {
         console.warn(`[chat] ${error.message} Mencoba penyedia berikutnya.`);
-        if (error.tripsBreaker) tripBreaker(provider.name);
+        tripBreaker(provider.name, error.breakerMs);
         continue;
       }
       throw error;

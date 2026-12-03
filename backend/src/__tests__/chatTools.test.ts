@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Prisma } from "@prisma/client";
-import { chatBodySchema, feedbackBodySchema, splitIntoTokens } from "../routes/chatRoutes";
+import { anonCookieOptions, chatBodySchema, feedbackBodySchema, splitIntoTokens } from "../routes/chatRoutes";
+import { orderProviders } from "../chat/config";
+import { breakerMsForStatus, rateLimitBreakerMs } from "../chat/providers/llmClient";
+import { msUntilNextProvider, resetRouterState, tripBreaker } from "../chat/providers/router";
 import { canAccessSession, maskPersonalData, RateLimiter } from "../chat/guardrails";
 import { formatHariIni, wibDate } from "../chat/prompt";
 import { sanitizeAssistantMessage } from "../chat/providers/llmClient";
@@ -14,7 +17,13 @@ import {
   wrapVehicleData,
 } from "../chat/tools/cariKendaraan";
 import { filterRecommendations } from "../chat/tools/tampilkanRekomendasi";
-import { extractRupiahAmounts, findUnsupportedAmounts, stripUnsupportedAmounts } from "../chat/validator";
+import {
+  extractRupiahAmounts,
+  findUnsupportedAmounts,
+  looksDegenerate,
+  stripUnsupportedAmounts,
+  toPlainText,
+} from "../chat/validator";
 
 const NOW = new Date("2026-12-03T03:00:00.000Z"); // Kamis, 3 Desember 2026, 10.00 WIB
 
@@ -328,5 +337,76 @@ describe("lain-lain", () => {
   it("splitIntoTokens tidak kehilangan karakter", () => {
     const text = "Halo! Ini jawaban\n\n- satu\n- dua  selesai.";
     assert.equal(splitIntoTokens(text).join(""), text);
+  });
+});
+
+describe("ketahanan penyedia LLM", () => {
+  it("orderProviders mengikuti LLM_PROVIDER_ORDER dan menaruh sisanya di belakang", () => {
+    const list = [{ name: "gemini" as const }, { name: "groq" as const }, { name: "openrouter" as const }];
+    assert.deepEqual(orderProviders(list, "groq,gemini").map((p) => p.name), ["groq", "gemini", "openrouter"]);
+    assert.deepEqual(orderProviders(list, " Groq ").map((p) => p.name), ["groq", "gemini", "openrouter"]);
+    assert.deepEqual(orderProviders(list, undefined).map((p) => p.name), ["gemini", "groq", "openrouter"]);
+    assert.deepEqual(orderProviders(list, "tidakada").map((p) => p.name), ["gemini", "groq", "openrouter"]);
+  });
+
+  it("rateLimitBreakerMs memakai retry-after, dibatasi 2-60 detik", () => {
+    assert.equal(rateLimitBreakerMs("7"), 7000);
+    assert.equal(rateLimitBreakerMs("0.5"), 2000);
+    assert.equal(rateLimitBreakerMs("3600"), 60000);
+    assert.equal(rateLimitBreakerMs(null), 10000);
+    const now = Date.parse("2026-12-03T03:00:00Z");
+    assert.equal(rateLimitBreakerMs("Thu, 03 Dec 2026 03:00:05 GMT", now), 5000);
+  });
+
+  it("breakerMsForStatus: 429/503 singkat, 5xx lain 30 detik, 4xx 60 detik", () => {
+    assert.equal(breakerMsForStatus(429, "4"), 4000);
+    assert.equal(breakerMsForStatus(503, null), 10000);
+    assert.equal(breakerMsForStatus(500, null), 30000);
+    assert.equal(breakerMsForStatus(400, null), 60000);
+  });
+
+  it("msUntilNextProvider menghitung waktu tunggu penyedia tercepat", () => {
+    const saved = { g: process.env.GEMINI_API_KEY, q: process.env.GROQ_API_KEY };
+    process.env.GEMINI_API_KEY = "x";
+    process.env.GROQ_API_KEY = "y";
+    try {
+      resetRouterState();
+      const now = 1_000_000;
+      assert.equal(msUntilNextProvider(now), 0);
+      tripBreaker("gemini", 60_000, now);
+      tripBreaker("groq", 3_000, now);
+      assert.equal(msUntilNextProvider(now), 3_000);
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.GROQ_API_KEY;
+      assert.equal(msUntilNextProvider(now), null);
+    } finally {
+      resetRouterState();
+      if (saved.g === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = saved.g;
+      if (saved.q === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = saved.q;
+    }
+  });
+
+  it("cookie sesi anonim hanya Secure di HTTPS; SameSite=None butuh HTTPS", () => {
+    assert.equal(anonCookieOptions(false, "lax").secure, false);
+    assert.equal(anonCookieOptions(false, "none").sameSite, "lax");
+    assert.equal(anonCookieOptions(true, "none").sameSite, "none");
+    assert.equal(anonCookieOptions(true, undefined).secure, true);
+    assert.equal(anonCookieOptions(true, undefined).httpOnly, true);
+  });
+});
+
+describe("pembersih jawaban LLM", () => {
+  it("toPlainText membuang markdown dan karakter tak terlihat", () => {
+    assert.equal(toPlainText("Tekan tombol **Sewa** saat status *PENDING*.\u200B"), "Tekan tombol Sewa saat status PENDING.");
+    assert.equal(toPlainText("## Judul\nIsi"), "Judul\nIsi");
+    assert.equal(toPlainText("- satu\n- dua"), "- satu\n- dua");
+    assert.equal(toPlainText("Harga 2 * 3 hari"), "Harga 2 * 3 hari");
+  });
+
+  it("looksDegenerate mengenali jawaban rusak gpt-oss", () => {
+    const rusak = "Av \u200B\u200B\u200B\u200B   / **\u200B**   / Sorry…  ?   ?  / Oops!  …";
+    assert.equal(looksDegenerate(toPlainText(rusak)), true);
+    assert.equal(looksDegenerate("Toyota Avanza cocok karena muat 7 orang dan masih di bawah budget."), false);
+    assert.equal(looksDegenerate("Maaf, saya belum punya informasinya."), false);
   });
 });

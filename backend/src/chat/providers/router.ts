@@ -6,8 +6,9 @@ import {
 } from "../config";
 
 /**
- * Router penyedia LLM: urutan Gemini, Groq, OpenRouter. Penyedia yang baru
- * gagal (429, 5xx, timeout, key ditolak) dilewati selama 60 detik.
+ * Router penyedia LLM: urutan bawaan Gemini, Groq, OpenRouter (bisa diubah
+ * lewat LLM_PROVIDER_ORDER). Penyedia yang gagal (5xx, timeout, key ditolak)
+ * dilewati 60 detik; yang membalas 429 dilewati selama header retry-after.
  * Penghitung request harian per model dipakai untuk mengalihkan model
  * rekomendasi ke model ringan saat kuotanya hampir habis.
  *
@@ -44,8 +45,22 @@ export function hasConfiguredProvider(): boolean {
   return getProviderConfigs().some((p) => Boolean(p.apiKey));
 }
 
-export function tripBreaker(provider: ProviderName, now = Date.now()) {
-  openUntil.set(provider, now + CHAT_CONFIG.circuitBreakerMs);
+export function tripBreaker(
+  provider: ProviderName,
+  durationMs: number = CHAT_CONFIG.circuitBreakerMs,
+  now = Date.now()
+) {
+  openUntil.set(provider, now + durationMs);
+}
+
+/**
+ * Milidetik sampai penyedia terkonfigurasi berikutnya selesai dilewati;
+ * 0 bila ada yang tersedia sekarang, null bila tidak ada yang punya API key.
+ */
+export function msUntilNextProvider(now = Date.now()): number | null {
+  const configured = getProviderConfigs().filter((p) => p.apiKey);
+  if (configured.length === 0) return null;
+  return Math.max(0, Math.min(...configured.map((p) => (openUntil.get(p.name) ?? 0) - now)));
 }
 
 export function recordModelCall(model: string) {

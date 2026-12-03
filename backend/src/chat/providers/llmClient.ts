@@ -16,19 +16,44 @@ export interface LlmCallResult {
 }
 
 /**
- * Error panggilan LLM. `retryable` berarti giliran boleh diulang ke penyedia
- * berikutnya; `tripsBreaker` berarti penyedia ini dilewati sementara.
+ * Error panggilan LLM. Giliran selalu boleh diulang ke penyedia lain;
+ * `breakerMs` adalah lama penyedia ini dilewati.
  */
 export class LlmError extends Error {
   constructor(
     message: string,
     readonly provider: string,
     readonly status: number | null,
-    readonly tripsBreaker: boolean
+    readonly breakerMs: number
   ) {
     super(message);
     this.name = "LlmError";
   }
+}
+
+/** Lama skip penyedia menurut status HTTP. Fungsi murni. */
+export function breakerMsForStatus(status: number, retryAfter: string | null): number {
+  if (status === 429 || status === 503) return rateLimitBreakerMs(retryAfter);
+  if (status >= 500) return CHAT_CONFIG.transientBreakerMs;
+  return CHAT_CONFIG.circuitBreakerMs;
+}
+
+/**
+ * Lama skip untuk 429/503 dari header `retry-after` (detik atau tanggal HTTP),
+ * dibatasi antara batas bawah dan batas circuit breaker. Fungsi murni.
+ */
+export function rateLimitBreakerMs(retryAfter: string | null, now = Date.now()): number {
+  const { rateLimitBreakerMinMs, rateLimitBreakerDefaultMs, circuitBreakerMs } = CHAT_CONFIG;
+  let ms = rateLimitBreakerDefaultMs;
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) ms = seconds * 1000;
+    else {
+      const at = Date.parse(retryAfter);
+      if (Number.isFinite(at)) ms = at - now;
+    }
+  }
+  return Math.min(circuitBreakerMs, Math.max(rateLimitBreakerMinMs, Math.ceil(ms)));
 }
 
 interface RawChoiceMessage {
@@ -86,10 +111,10 @@ export async function chatCompletion(params: {
 }): Promise<LlmCallResult> {
   const { provider, model, messages, tools, toolChoice, signal } = params;
   if (!provider.apiKey) {
-    throw new LlmError(`API key ${provider.name} belum diisi.`, provider.name, null, true);
+    throw new LlmError(`API key ${provider.name} belum diisi.`, provider.name, null, CHAT_CONFIG.circuitBreakerMs);
   }
 
-  const timeout = AbortSignal.timeout(CHAT_CONFIG.llmTimeoutMs);
+  const timeout = AbortSignal.timeout(provider.timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const started = Date.now();
 
@@ -123,11 +148,11 @@ export async function chatCompletion(params: {
     const isTimeout = timeout.aborted;
     throw new LlmError(
       isTimeout
-        ? `${provider.name} tidak menjawab dalam ${CHAT_CONFIG.llmTimeoutMs / 1000} detik.`
+        ? `${provider.name} tidak menjawab dalam ${provider.timeoutMs / 1000} detik.`
         : `${provider.name} tidak dapat dihubungi.`,
       provider.name,
       null,
-      true
+      CHAT_CONFIG.transientBreakerMs
     );
   }
 
@@ -135,12 +160,12 @@ export async function chatCompletion(params: {
     // Isi error tidak ditulis ke log: bisa memuat potongan prompt.
     await response.body?.cancel().catch(() => undefined);
     const status = response.status;
-    const trips = status === 429 || status >= 500 || status === 401 || status === 403;
+    const breakerMs = breakerMsForStatus(status, response.headers.get("retry-after"));
     throw new LlmError(
       `${provider.name} membalas HTTP ${status}.`,
       provider.name,
       status,
-      trips
+      breakerMs
     );
   }
 
@@ -151,12 +176,12 @@ export async function chatCompletion(params: {
   try {
     data = await response.json();
   } catch {
-    throw new LlmError(`${provider.name} membalas JSON tidak valid.`, provider.name, response.status, true);
+    throw new LlmError(`${provider.name} membalas JSON tidak valid.`, provider.name, response.status, CHAT_CONFIG.transientBreakerMs);
   }
 
   const rawMessage = data.choices?.[0]?.message;
   if (!rawMessage) {
-    throw new LlmError(`${provider.name} membalas tanpa pilihan jawaban.`, provider.name, response.status, true);
+    throw new LlmError(`${provider.name} membalas tanpa pilihan jawaban.`, provider.name, response.status, CHAT_CONFIG.transientBreakerMs);
   }
 
   return {

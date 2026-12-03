@@ -83,17 +83,34 @@ async function identify(req: Request): Promise<Requester> {
   return { userId, anonToken, anonTokenHash: anonToken ? hashAnonToken(anonToken) : null };
 }
 
-function setAnonCookie(res: Response, token: string) {
-  const sameSiteNone = process.env.CHAT_COOKIE_SAMESITE?.toLowerCase() === "none";
-  res.cookie(CHAT_CONFIG.anonCookieName, token, {
+/**
+ * Atribut cookie sesi anonim (fungsi murni). `Secure` hanya dipasang bila
+ * koneksinya HTTPS: di deploy http://<IP> browser membuang cookie Secure,
+ * sehingga chatbot lupa konteks di setiap pesan.
+ */
+export function anonCookieOptions(isHttps: boolean, sameSiteSetting: string | undefined) {
+  const sameSiteNone = sameSiteSetting?.toLowerCase() === "none" && isHttps;
+  return {
     httpOnly: true,
-    // Lax cukup untuk localhost:3000 -> localhost:4000. Bila frontend dan
-    // backend beda domain di produksi, set CHAT_COOKIE_SAMESITE=none.
-    sameSite: sameSiteNone ? "none" : "lax",
-    secure: sameSiteNone || process.env.NODE_ENV === "production",
+    // Lax cukup bila frontend dan backend satu situs (mis. localhost:3000 ->
+    // localhost:4000, atau IP yang sama beda port). Beda domain di produksi:
+    // CHAT_COOKIE_SAMESITE=none, dan wajib HTTPS.
+    sameSite: sameSiteNone ? ("none" as const) : ("lax" as const),
+    secure: isHttps,
     maxAge: CHAT_CONFIG.anonCookieMaxAgeMs,
     path: "/api/chat",
-  });
+  };
+}
+
+function setAnonCookie(req: Request, res: Response, token: string) {
+  if (process.env.CHAT_COOKIE_SAMESITE?.toLowerCase() === "none" && !req.secure) {
+    console.warn("[chat] CHAT_COOKIE_SAMESITE=none butuh HTTPS; memakai Lax.");
+  }
+  res.cookie(
+    CHAT_CONFIG.anonCookieName,
+    token,
+    anonCookieOptions(req.secure, process.env.CHAT_COOKIE_SAMESITE)
+  );
 }
 
 function writeEvent(res: Response, event: string, data: unknown) {
@@ -152,7 +169,7 @@ chatRoutes.post("/", async (req, res) => {
       if (!requester.userId) {
         const token = createAnonToken();
         anonTokenHash = hashAnonToken(token);
-        setAnonCookie(res, token);
+        setAnonCookie(req, res, token);
       }
       const created = await createChatSession({ userId: requester.userId, anonTokenHash });
       sessionId = created.id;

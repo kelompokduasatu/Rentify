@@ -27,6 +27,8 @@ export interface ProviderConfig {
   recModel: string;
   /** Penyedia cadangan memakai anggaran token yang lebih ketat (Groq 8K TPM). */
   degraded: boolean;
+  /** Timeout satu panggilan. Gemini tier gratis teramati 12–14 detik per putaran. */
+  timeoutMs: number;
 }
 
 // Base URL ditulis sebagai konstanta. Override lewat env (GEMINI_BASE_URL,
@@ -36,8 +38,35 @@ const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1/";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/";
 
-/** Daftar penyedia sesuai urutan fallback: Gemini, Groq, OpenRouter. */
+/**
+ * Urutan penyedia dari LLM_PROVIDER_ORDER, mis. "groq,gemini". Nama yang
+ * tidak dikenal diabaikan; penyedia yang tidak disebut ditaruh di belakang
+ * dengan urutan bawaan. Fungsi murni supaya bisa diuji.
+ */
+export function orderProviders<T extends { name: ProviderName }>(
+  providers: T[],
+  order: string | undefined
+): T[] {
+  const wanted = (order ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const rank = (name: ProviderName) => {
+    const i = wanted.indexOf(name);
+    return i === -1 ? wanted.length : i;
+  };
+  return providers
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => rank(a.p.name) - rank(b.p.name) || a.i - b.i)
+    .map(({ p }) => p);
+}
+
+/** Daftar penyedia sesuai urutan fallback: bawaan Gemini, Groq, OpenRouter. */
 export function getProviderConfigs(): ProviderConfig[] {
+  return orderProviders(buildProviderConfigs(), process.env.LLM_PROVIDER_ORDER);
+}
+
+function buildProviderConfigs(): ProviderConfig[] {
   const light = envString("LLM_MODEL_LIGHT", "gemini-3.1-flash-lite");
   const rec = envString("LLM_MODEL_REC", "gemini-3.5-flash");
   const groq = envString("LLM_MODEL_GROQ", "openai/gpt-oss-120b");
@@ -51,6 +80,7 @@ export function getProviderConfigs(): ProviderConfig[] {
       lightModel: light,
       recModel: rec,
       degraded: false,
+      timeoutMs: envInt("LLM_TIMEOUT_GEMINI_MS", 30_000),
     },
     {
       name: "groq",
@@ -59,6 +89,7 @@ export function getProviderConfigs(): ProviderConfig[] {
       lightModel: groq,
       recModel: groq,
       degraded: true,
+      timeoutMs: envInt("LLM_TIMEOUT_GROQ_MS", 15_000),
     },
   ];
 
@@ -70,6 +101,7 @@ export function getProviderConfigs(): ProviderConfig[] {
       lightModel: openrouter,
       recModel: openrouter,
       degraded: true,
+      timeoutMs: 15_000,
     });
   }
 
@@ -77,10 +109,18 @@ export function getProviderConfigs(): ProviderConfig[] {
 }
 
 export const CHAT_CONFIG = {
-  /** Timeout satu panggilan LLM. */
-  llmTimeoutMs: 15_000,
-  /** Penyedia yang gagal (429, 5xx, timeout) dilewati selama ini. */
+  /** Key ditolak atau error permanen: penyedia dilewati selama ini. */
   circuitBreakerMs: 60_000,
+  /** Timeout, putus koneksi, 500/502/504: biasanya pulih dalam setengah menit. */
+  transientBreakerMs: 30_000,
+  /** 429 dan 503 (kelebihan beban): dilewati sesuai retry-after, dibatasi rentang ini. */
+  rateLimitBreakerMinMs: 2_000,
+  rateLimitBreakerDefaultMs: 10_000,
+  /**
+   * Bila semua penyedia sedang dilewati, tunggu yang paling cepat pulih maks
+   * selama ini. Groq gratis (8K token/menit) butuh ±15-20 detik untuk pulih.
+   */
+  maxWaitForProviderMs: 20_000,
   /** Bila pemakaian model rekomendasi melewati rasio ini, pakai model ringan. */
   recQuotaSwitchRatio: 0.8,
   /** Batas harian model rekomendasi di AI Studio; 0 = tidak dipantau. */

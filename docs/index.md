@@ -14,6 +14,19 @@ Departemen Teknologi Elektro dan Teknologi Informasi,
 Fakultas Teknik,  
 Universitas Gadjah Mada
 
+## Progres dan demo Rentify
+
+Rentify mempertemukan penyewa dengan Host atau pemilik kendaraan. Alur utama di `main` mencakup katalog, booking, simulasi pembayaran, foto serah terima dan pengembalian, serta ulasan setelah sewa. Ringkasan fitur dan batasan demo ada di [laporan progres]({{ '/progress-report.html' | relative_url }}).
+
+### Alur demo
+
+1. Sebagai penyewa, cari kendaraan di katalog, pilih tanggal, lalu tinjau estimasi dan buat booking.
+2. Di detail booking, pilih **Pembayaran gagal** untuk melihat pesanan tetap menunggu pembayaran. Ulangi dengan **Pembayaran berhasil** untuk mengonfirmasi pesanan. Semua pembayaran di alur ini memakai simulasi.
+3. Simpan foto serah terima. Dari dashboard Host, mulai sewa, simpan foto pengembalian, lalu selesaikan pesanan.
+4. Buka pesanan selesai dari kedua akun untuk melihat riwayat dan mengirim ulasan.
+
+Uji internal pada 3 Desember 2026 mencakup alur tersebut dengan dua akun uji, termasuk pengecekan detail pesanan pada lebar ponsel 390 px. [Hasil dan skenario pengujian](https://github.com/kelompokduasatu/Rentify/pull/63/files) tersedia untuk diulang saat [uji dengan calon pengguna](https://github.com/kelompokduasatu/Rentify/issues/30).
+
 ---
 
 # Jawaban Modul 1

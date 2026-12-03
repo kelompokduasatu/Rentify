@@ -43,6 +43,8 @@ npm run build
 node.exe --test --test-reporter=spec dist/__tests__/vehicle.test.js dist/__tests__/vehicleQuery.test.js dist/__tests__/bookingPayment.test.js dist/__tests__/userReview.test.js
 ```
 
+Tes integrasi booking dan pembayaran memakai database PostgreSQL uji yang sudah dimigrasi. Set `RENTIFY_TEST_DATABASE_URL` ke database tersebut sebelum menjalankan `node --test dist/__tests__/bookingPayment.integration.test.js`. Jika variabel kosong, skenario dilewati. GitHub Actions menjalankannya setelah menerapkan migrasi. Skenario membuat akun dan kendaraan sementara, lalu menghapus data buatannya setelah selesai.
+
 ---
 
 ## 2. Data Seed Dummy (`backend/prisma/seed.ts`)

@@ -64,4 +64,8 @@ npm --prefix backend run build
 node --env-file=backend/.env backend/dist/scripts/evaluateDamageComparison.js --adapter ./backend/dist/scripts/damage-adapters/gemini.js > damage-results-gemini.json
 ```
 
-Perintah ini mengirim empat pasangan foto sampel dari [`cases.json`](cases.json) ke Gemini. Evaluator memakai prompt inspeksi yang sama dan tetap memvalidasi hasil dengan kontrak backend. Bandingkan label dan periksa penjelasannya, terutama pada goresan baru dan kendaraan berbeda. Adapter ini digunakan oleh skrip evaluasi.
+Perintah ini mengirim empat pasangan foto sampel dari [`cases.json`](cases.json) ke Gemini. Evaluator memakai prompt inspeksi yang sama dan tetap memvalidasi hasil dengan kontrak backend. Bandingkan label dan periksa penjelasannya, terutama pada goresan baru dan kendaraan berbeda. Pada uji awal dengan `gemini-3.5-flash-lite`, empat respons valid dan keempat label sesuai acuan, termasuk `VIEW_MISMATCH` untuk kendaraan berbeda.
+
+## Uji dashboard Host
+
+Atur `DAMAGE_COMPARISON_ENABLED=true`, `DAMAGE_GEMINI_MODEL`, dan `GEMINI_API_KEY` di backend pengujian. Buka pesanan selesai sebagai Host yang memiliki kendaraan tersebut. Pada sudut dengan foto serah terima dan pengembalian yang lengkap, pilih **Analisis foto**. Hasil muncul di bawah pasangan foto. Jika bukti kurang, dashboard menampilkan alasannya. Tindakan ini tidak mengubah status pesanan atau menyimpan hasil analisis.

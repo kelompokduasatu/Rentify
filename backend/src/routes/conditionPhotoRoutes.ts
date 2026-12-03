@@ -1,5 +1,8 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
+import { damageComparisonSchema } from "../lib/damageComparison";
+import { damageComparisonPrompt } from "../lib/damageComparisonPrompt";
+import { createGeminiPhotoComparer } from "../lib/damageGemini";
 import { prisma } from "../lib/prisma";
 import { parseAndValidateImageBase64 } from "../lib/vehicleMedia";
 import { parseVehicleId } from "../lib/vehicleHelpers";
@@ -12,11 +15,18 @@ const coordinatesSchema = z.object({ phase: phaseSchema, angle: angleSchema });
 const bodySchema = z.object({ imageBase64: z.string().min(1) });
 const allowedContentTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 const photoFields = { tipe_laporan: true, angle: true, updatedAt: true } as const;
+const activeComparisons = new Set<string>();
 
 export const conditionPhotoRoutes = Router({ mergeParams: true });
 
 function fail(res: Response, status: number, message: string) {
   res.status(status).json({ success: false, message });
+}
+
+function comparisonConfig() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const model = process.env.DAMAGE_GEMINI_MODEL?.trim();
+  if (apiKey && model && process.env.DAMAGE_COMPARISON_ENABLED === "true") return { apiKey, model };
 }
 
 conditionPhotoRoutes.use(requireAuth());
@@ -31,10 +41,12 @@ conditionPhotoRoutes.use(async (req, res, next) => {
         id,
         OR: [{ guest_id: session.user.id }, { vehicle: { host_id: session.user.id } }],
       },
-      select: { id: true },
+      select: { id: true, status_booking: true, vehicle: { select: { host_id: true } } },
     });
     if (!booking) return fail(res, 404, "Pemesanan tidak ditemukan.");
     res.locals.conditionBookingId = booking.id;
+    res.locals.conditionBookingStatus = booking.status_booking;
+    res.locals.conditionBookingHost = booking.vehicle.host_id === session.user.id;
     next();
   } catch (error) {
     next(error);
@@ -52,9 +64,68 @@ conditionPhotoRoutes.get("/", async (_req, res, next) => {
       },
       select: photoFields,
     });
-    res.json({ success: true, photos });
+    const comparisonAvailable = res.locals.conditionBookingHost &&
+      res.locals.conditionBookingStatus === "COMPLETED" && Boolean(comparisonConfig());
+    res.json({ success: true, photos, comparisonAvailable });
   } catch (error) {
     next(error);
+  }
+});
+
+conditionPhotoRoutes.post("/compare/:angle", async (req, res, next) => {
+  if (!res.locals.conditionBookingHost) return fail(res, 403, "Perbandingan foto hanya tersedia untuk Host pemesanan ini.");
+  if (res.locals.conditionBookingStatus !== "COMPLETED") return fail(res, 409, "Selesaikan pengembalian sebelum membandingkan foto.");
+  if (!req.is("application/json")) return fail(res, 415, "Gunakan format JSON untuk permintaan ini.");
+  const angle = angleSchema.safeParse(req.params.angle);
+  if (!angle.success) return fail(res, 400, "Sudut foto tidak valid.");
+  const config = comparisonConfig();
+  if (!config) return fail(res, 503, "Perbandingan foto belum tersedia.");
+
+  const { user } = res.locals.session as AuthSession;
+  if (activeComparisons.has(user.id)) return fail(res, 429, "Tunggu perbandingan sebelumnya selesai.");
+  activeComparisons.add(user.id);
+  const connection = new AbortController();
+  const disconnect = () => connection.abort();
+  res.once("close", disconnect);
+
+  try {
+    const photos = await prisma.conditionReport.findMany({
+      where: { booking_id: res.locals.conditionBookingId, angle: angle.data, tipe_laporan: { in: phaseSchema.options } },
+      select: { tipe_laporan: true, content_type: true, photo: true },
+    });
+    const readPhoto = (phase: z.infer<typeof phaseSchema>) => {
+      const report = photos.find((photo) => photo.tipe_laporan === phase);
+      if (report?.photo?.byteLength && report.content_type && allowedContentTypes.has(report.content_type)) {
+        return { mimeType: report.content_type, data: Buffer.from(report.photo) };
+      }
+    };
+    if (connection.signal.aborted) return;
+    const checkIn = readPhoto("CHECK_IN");
+    const checkOut = readPhoto("CHECK_OUT");
+    if (!checkIn || !checkOut) return fail(res, 409, "Foto serah terima dan pengembalian untuk sudut ini harus lengkap.");
+
+    const timeout = AbortSignal.timeout(45_000);
+    try {
+      const comparePhotos = createGeminiPhotoComparer(config.apiKey, config.model);
+      const text = await comparePhotos({
+        prompt: damageComparisonPrompt, angle: angle.data, checkIn, checkOut,
+        signal: AbortSignal.any([connection.signal, timeout]),
+      });
+      const result = damageComparisonSchema.safeParse(JSON.parse(text));
+      if (!result.success || result.data.angle !== angle.data) {
+        return fail(res, 502, "Hasil perbandingan tidak valid. Coba lagi.");
+      }
+      res.json({ success: true, comparison: result.data });
+    } catch {
+      if (connection.signal.aborted) return;
+      if (timeout.aborted) return fail(res, 504, "Perbandingan terlalu lama. Coba lagi.");
+      fail(res, 502, "Perbandingan foto belum berhasil. Coba lagi.");
+    }
+  } catch (error) {
+    if (!connection.signal.aborted) next(error);
+  } finally {
+    res.off("close", disconnect);
+    activeComparisons.delete(user.id);
   }
 });
 

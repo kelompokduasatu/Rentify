@@ -52,3 +52,16 @@ Empat pasangan foto di atas diuji pada 3 Desember 2026 dengan Ollama 0.40.19 dan
 | Kendaraan berbeda | Status di luar kontrak | `NO_VISIBLE_CHANGE` | Salah. Acuannya `INSUFFICIENT_EVIDENCE` · `VIEW_MISMATCH`. |
 
 Dengan [JSON Schema](https://docs.ollama.com/capabilities/structured-outputs) yang dihasilkan dari kontrak backend, respons yang lolos validasi naik dari 0/4 ke 4/4. Evaluasi otomatis mencocokkan label 3/4. Tinjauan manual juga menemukan penjelasan yang bertentangan dengan label `SCRATCH`. Empat pasangan ini belum cukup untuk mengukur akurasi pada foto lapangan. Uji berikutnya perlu menambah pasangan kendaraan berbeda, sudut tidak sejajar, dan pantulan sebelum model dipakai pada alur inspeksi.
+
+## Menguji Gemini tanpa runtime model lokal
+
+Simpan `GEMINI_API_KEY` di lingkungan backend atau di `backend/.env` yang diabaikan Git. Isi `DAMAGE_GEMINI_MODEL` dengan ID model Gemini pilihan tim yang mendukung input gambar dan respons terstruktur. Client Gemini dapat dipakai ulang untuk fitur lain dengan prompt berbeda.
+
+Dari root repo, jalankan perintah berikut jika konfigurasi ada di `backend/.env`. Jika kedua variabel sudah tersedia di lingkungan proses, jalankan perintah Node tanpa `--env-file`.
+
+```powershell
+npm --prefix backend run build
+node --env-file=backend/.env backend/dist/scripts/evaluateDamageComparison.js --adapter ./backend/dist/scripts/damage-adapters/gemini.js > damage-results-gemini.json
+```
+
+Perintah ini mengirim empat pasangan foto sampel dari [`cases.json`](cases.json) ke Gemini. Evaluator memakai prompt inspeksi yang sama dan tetap memvalidasi hasil dengan kontrak backend. Bandingkan label dan periksa penjelasannya, terutama pada goresan baru dan kendaraan berbeda. Adapter ini digunakan oleh skrip evaluasi.

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v4";
 
 const angle = z.enum(["FRONT", "REAR", "LEFT", "RIGHT", "INTERIOR"]);
 const summary = z.string().trim().min(1).max(240);

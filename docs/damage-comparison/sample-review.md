@@ -39,3 +39,16 @@ node backend/dist/scripts/evaluateDamageComparison.js --adapter ./backend/dist/s
 ```
 
 Adapter memakai `http://127.0.0.1:11434` secara bawaan. `DAMAGE_OLLAMA_URL` dapat mengubah alamatnya ke port lokal lain. Catat nama dan tag model bersama laporan agar hasilnya bisa diulang. [Dokumentasi input gambar Ollama](https://docs.ollama.com/capabilities/vision)
+
+## Hasil uji model lokal
+
+Empat pasangan foto di atas diuji pada 3 Desember 2026 dengan Ollama 0.40.19 dan `qwen3-vl:2b-instruct` (digest `afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e`). Kedua percobaan memakai prompt yang sama, temperatur 0, konteks 4096 token, dan batas waktu 180 detik per pasangan.
+
+| Kasus | Mode JSON biasa | JSON Schema | Tinjauan |
+| --- | --- | --- | --- |
+| Goresan baru | JSON tidak valid | `POSSIBLE_NEW_DAMAGE` · `SCRATCH` | Label cocok dengan acuan. Penjelasan menyebut retakan dan hanya menunjuk lokasi umum di bodi. |
+| Goresan yang sudah ada | Status di luar kontrak | `NO_VISIBLE_CHANGE` | Sesuai acuan. |
+| Tanpa perubahan | Status di luar kontrak | `NO_VISIBLE_CHANGE` | Sesuai acuan. |
+| Kendaraan berbeda | Status di luar kontrak | `NO_VISIBLE_CHANGE` | Salah. Acuannya `INSUFFICIENT_EVIDENCE` · `VIEW_MISMATCH`. |
+
+Dengan [JSON Schema](https://docs.ollama.com/capabilities/structured-outputs) yang dihasilkan dari kontrak backend, respons yang lolos validasi naik dari 0/4 ke 4/4. Evaluasi otomatis mencocokkan label 3/4. Tinjauan manual juga menemukan penjelasan yang bertentangan dengan label `SCRATCH`. Empat pasangan ini belum cukup untuk mengukur akurasi pada foto lapangan. Uji berikutnya perlu menambah pasangan kendaraan berbeda, sudut tidak sejajar, dan pantulan sebelum model dipakai pada alur inspeksi.

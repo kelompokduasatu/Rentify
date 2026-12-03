@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { z } from "zod";
+import { z } from "zod/v4";
 import { damageComparisonSchema, type DamageComparison } from "../lib/damageComparison";
 
 const casesSchema = z.array(z.object({

@@ -1,4 +1,5 @@
-import { z } from "zod";
+import { z } from "zod/v4";
+import { damageComparisonSchema } from "../../lib/damageComparison";
 import type { ComparePhotos } from "../evaluateDamageComparison";
 
 const model = process.env.DAMAGE_OLLAMA_MODEL?.trim();
@@ -19,6 +20,7 @@ const replySchema = z.object({
   done: z.literal(true),
   message: z.object({ content: z.string().trim().min(1) }),
 });
+const responseFormat = z.toJSONSchema(damageComparisonSchema, { target: "draft-7" });
 
 export const comparePhotos: ComparePhotos = async ({ prompt, angle, checkIn, checkOut, signal }) => {
   const response = await fetch(new URL("/api/chat", origin), {
@@ -29,7 +31,7 @@ export const comparePhotos: ComparePhotos = async ({ prompt, angle, checkIn, che
     body: JSON.stringify({
       model,
       stream: false,
-      format: "json",
+      format: responseFormat,
       options: { temperature: 0 },
       messages: [
         { role: "system", content: prompt },
